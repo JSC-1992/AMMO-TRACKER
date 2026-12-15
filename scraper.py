@@ -22,15 +22,15 @@ STORES = [
 TERMS = ["federal+steel", "target+load", "22lr", "300+win"]
 
 GROUPS = """
-Match each product to one of these exact 13 Group IDs:
-G1: Federal 12ga 2-3/4" 7/8 oz #6 Steel
-G2: Federal 12ga 2-3/4" 1 oz #6 Steel
-G3: Federal 12ga 2-3/4" 1-1/8 oz #6 Steel
-G4: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel
-G5: Federal 12ga 3" 1 oz #2 Steel
-G6: Federal 12ga 3" 1-1/4 oz #2 Steel
-G7: Federal 12ga 3" 1 oz #BB Steel
-G8: Federal 12ga 3" 1-1/4 oz #BB Steel
+Match each product strictly to one of these 12 Group IDs (for G1-G8, MUST be STEEL shot—ignore lead Game Loads!):
+G1: Federal 12ga 2-3/4" 7/8 oz #6 STEEL
+G2: Federal 12ga 2-3/4" 1 oz #6 STEEL
+G3: Federal 12ga 2-3/4" 1-1/8 oz #6 STEEL
+G4: Federal 12ga 2-3/4" 1-1/4 oz #6 STEEL
+G5: Federal 12ga 3" 1 oz #2 STEEL
+G6: Federal 12ga 3" 1-1/4 oz #2 STEEL
+G7: Federal 12ga 3" 1 oz #BB STEEL
+G8: Federal 12ga 3" 1-1/4 oz #BB STEEL
 G9: Cheapest 12ga 2-3/4" #7.5 Target Load (any brand/weight)
 G10: Cheapest .22 LR (any brand/weight/quantity)
 G11: Cheapest .300 Win Mag (any brand/grain)
@@ -61,14 +61,15 @@ def fetch_stealth_browser(name, base, kind):
                 page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
                 page.wait_for_timeout(1000)
                 data = page.evaluate("""() => {
-                    document.querySelectorAll('nav, header, footer, aside, script, style').forEach(e => e.remove());
-                    const txt = document.body ? document.body.innerText.replace(/\\n{2,}/g, '\\n').trim() : '';
+                    document.querySelectorAll('nav, header, footer, aside, .sidebar, [class*="filter"], [class*="facet"], script, style').forEach(e => e.remove());
+                    const main = document.querySelector('main, #MainContent, .main-content, #primary') || document.body;
+                    const txt = main ? main.innerText.replace(/\\n{2,}/g, '\\n').trim() : '';
                     let links = [];
-                    document.querySelectorAll('a[href]').forEach(a => {
+                    (main || document).querySelectorAll('a[href]').forEach(a => {
                         const t = a.innerText.replace(/\\s+/g, ' ').trim();
                         if (t.length > 14 && a.href.includes('http')) links.push(t + ' -> ' + a.href);
                     });
-                    return txt.slice(0, 6000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 25).join('\\n');
+                    return txt.slice(0, 6500) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 30).join('\\n');
                 }""")
                 if data and "$" in data:
                     chunks.append(f"=== {url} ===\n{data}")
@@ -127,3 +128,4 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
+
