@@ -30,12 +30,9 @@ CRITERIA = (
 )
 
 def make_url(base, kind, term):
-    q = chr(63)
-    a = chr(38)
-    if kind == "woo":
-        return base + "/" + q + "s=" + term + a + "post_type=product"
-    if kind == "big":
-        return base + "/search.php" + q + "search_query=" + term
+    q, a = chr(63), chr(38)
+    if kind == "woo": return base + "/" + q + "s=" + term + a + "post_type=product"
+    if kind == "big": return base + "/search.php" + q + "search_query=" + term
     return base + "/search" + q + "type=product" + a + "q=" + term
 
 def fetch_stealth_browser(name, base, kind):
@@ -51,17 +48,19 @@ def fetch_stealth_browser(name, base, kind):
                 page.goto(url, wait_until="domcontentloaded", timeout=25000)
                 page.wait_for_timeout(5500)
                 cards = page.evaluate("""() => {
-                    const els = document.querySelectorAll('article, .card, .product, .product-item, .product-card, .card-wrapper, .grid__item, li.product');
+                    document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());
                     let out = [];
-                    els.forEach(e => {
-                        const t = e.innerText.replace(/\\s+/g, ' ').trim();
-                        const a = e.querySelector('a[href]');
-                        if (t.includes('$') && t.length > 15 && t.length < 450) out.push(t + ' | Link: ' + (a ? a.href : ''));
+                    document.querySelectorAll('a[href]').forEach(a => {
+                        const box = a.closest('li, article, div');
+                        if (!box) return;
+                        const t = box.innerText.replace(/\\s+/g, ' ').trim();
+                        if (t.includes('$') && t.length > 20 && t.length < 400 && a.href.includes('http')) {
+                            out.push(t + ' | Link: ' + a.href);
+                        }
                     });
                     return [...new Set(out)].join('\\n');
                 }""")
-                if cards:
-                    chunks.append(cards)
+                if cards: chunks.append(cards)
             except Exception:
                 pass
         browser.close()
@@ -70,14 +69,13 @@ def fetch_stealth_browser(name, base, kind):
     return joined
 
 def parse_deals(name, local, default_url, text):
-    if len(text.strip()) < 30:
-        return list()
+    if len(text.strip()) < 30: return list()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
         f"Review listings from {name} and extract matches for:\n{CRITERIA}\nIf none match return: []\n"
-        "Return ONLY raw JSON list of lists with EXACTLY 13 columns (no markdown):\n"
+        "Return ONLY raw JSON list of lists with EXACTLY 13 columns in this exact order (no markdown):\n"
         f'["Category", "Target Load", "Product Name", "Pack Size (Box or Flat/Case)", "{name}", '
-        f'"{local}", "Price ($ CAD)", "Cost Per Round", "In Stock (Yes/No)", "On Sale? (Yes/No)", '
+        f'"{local}", "Price ($ CAD)", "Cost Per Round", "In Stock (Yes or No)", "On Sale? (Yes/No)", '
         f'"Sale Start / End (dates or Not listed)", "Shipping ($0 Local Pickup if Local else notes)", "Link (product link or {default_url})"]\n\n{text[:32000]}'
     )
     for attempt in range(2):
@@ -86,10 +84,8 @@ def parse_deals(name, local, default_url, text):
             raw = res.text.strip().lstrip("`").rstrip("`").removeprefix("json").strip()
             return json.loads(raw)
         except Exception as e:
-            if "503" in str(e) and attempt == 0:
-                time.sleep(10)
-            else:
-                raise e
+            if "503" in str(e) and attempt == 0: time.sleep(10)
+            else: raise e
     return list()
 
 if __name__ == "__main__":
