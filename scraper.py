@@ -54,7 +54,7 @@ def fetch_stealth_browser(name, base, kind):
                         const box = a.closest('li, article, div');
                         if (!box) return;
                         const t = box.innerText.replace(/\\s+/g, ' ').trim();
-                        if (t.includes('$') && t.length > 20 && t.length < 400 && a.href.includes('http')) {
+                        if (t.includes('$') && t.length > 20 && t.length < 240 && a.href.includes('http')) {
                             out.push(t + ' | Link: ' + a.href);
                         }
                     });
@@ -73,10 +73,20 @@ def parse_deals(name, local, default_url, text):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
         f"Review listings from {name} and extract matches for:\n{CRITERIA}\nIf none match return: []\n"
-        "Return ONLY raw JSON list of lists with EXACTLY 13 columns in this exact order (no markdown):\n"
-        f'["Category", "Target Load", "Product Name", "Pack Size (Box or Flat/Case)", "{name}", '
-        f'"{local}", "Price ($ CAD)", "Cost Per Round", "In Stock (Yes or No)", "On Sale? (Yes/No)", '
-        f'"Sale Start / End (dates or Not listed)", "Shipping ($0 Local Pickup if Local else notes)", "Link (product link or {default_url})"]\n\n{text[:32000]}'
+        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 13 strings in this exact column order:\n"
+        "Col 1: Category (Hunting, Target, Rimfire, or Centerfire)\n"
+        "Col 2: Target Load (which of the 10 loads it matches)\n"
+        "Col 3: Product Name\n"
+        "Col 4: Pack Size (MUST be 'Flat/Case' if 250+ rounds/case/brick, otherwise 'Box')\n"
+        f"Col 5: Retailer (MUST be '{name}')\n"
+        f"Col 6: Pickup Zone (MUST be '{local}')\n"
+        "Col 7: Price ($ CAD)\n"
+        "Col 8: Cost Per Round (e.g. $0.42)\n"
+        "Col 9: In Stock ('Yes' or 'No')\n"
+        "Col 10: On Sale? ('Yes' or 'No')\n"
+        "Col 11: Sale Start / End (dates if shown, else 'Not listed')\n"
+        "Col 12: Shipping ($0 Local Pickup if Local, else shipping info)\n"
+        f"Col 13: Link (exact product Link from text, else '{default_url}')\n\n{text[:32000]}"
     )
     for attempt in range(2):
         try:
@@ -104,3 +114,4 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
+
