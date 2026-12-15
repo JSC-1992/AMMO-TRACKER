@@ -8,13 +8,13 @@ STORES = [
     ("Go Tenda (Richmond Hill)", "Local (<3h drive)", "https://gotenda.com", "woo"),
     ("Easthill Outdoors (Orono)", "Local (<3h drive)", "https://easthilloutdoors.com", "shopify"),
     ("Solely Outdoors (Markham)", "Local (<3h drive)", "https://solelyoutdoors.com", "shopify"),
-    ("Firearms Outlet Canada (Ajax)", "Local (<3h drive)", "https://firearmsoutletcanada.com", "shopify"),
-    ("Gagnon Sports (Oshawa)", "Local (<3h drive)", "https://gagnonshootingcentre.com", "shopify"),
-    ("Select Shooting Supplies (Cambridge)", "Local (<3h drive)", "https://selectshootingsupplies.com", "shopify"),
+    ("Firearms Outlet Canada (Ajax)", "Local (<3h drive)", "https://firearmsoutletcanada.com", "shopify2"),
+    ("Gagnon Sports (Oshawa)", "Local (<3h drive)", "https://gagnonshootingcentre.com", "shopify2"),
+    ("Select Shooting Supplies (Cambridge)", "Local (<3h drive)", "https://selectshootingsupplies.com", "shopify2"),
     ("G4C Gunworks (Markham)", "Local (<3h drive)", "https://g4cgunstore.com", "woo"),
     ("Al Flaherty's (Toronto)", "Local (<3h drive)", "https://alflahertys.com", "big"),
-    ("Bullseye North (London)", "Local (<3h drive)", "https://bullseyenorth.com", "shopify"),
-    ("Reliable Gun (Vancouver)", "Canada-Wide / Ship", "https://reliablegun.com", "shopify")
+    ("Bullseye North (London)", "Local (<3h drive)", "https://bullseyenorth.com", "shopify2"),
+    ("Reliable Gun (Vancouver)", "Canada-Wide / Ship", "https://reliablegun.com", "shopify2")
 ]
 
 TERMS = ["federal+steel", "target+load", "22lr", "300+win"]
@@ -33,6 +33,7 @@ def make_url(base, kind, term):
     q, a = chr(63), chr(38)
     if kind == "woo": return base + "/" + q + "s=" + term + a + "post_type=product"
     if kind == "big": return base + "/search.php" + q + "search_query=" + term
+    if kind == "shopify2": return base + "/search" + q + "q=" + term
     return base + "/search" + q + "type=product" + a + "q=" + term
 
 def fetch_stealth_browser(name, base, kind):
@@ -51,10 +52,10 @@ def fetch_stealth_browser(name, base, kind):
                     document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());
                     let out = [];
                     document.querySelectorAll('a[href]').forEach(a => {
-                        const box = a.closest('li, article, div');
+                        const box = a.closest('li, article, [class*="product"], [class*="card"], [class*="grid"]');
                         if (!box) return;
                         const t = box.innerText.replace(/\\s+/g, ' ').trim();
-                        if (t.includes('$') && t.length > 20 && t.length < 240 && a.href.includes('http')) {
+                        if (t.includes('$') && t.length > 20 && t.length < 260 && a.href.includes('http')) {
                             out.push(t + ' | Link: ' + a.href);
                         }
                     });
@@ -114,3 +115,4 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
+
