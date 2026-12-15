@@ -1,25 +1,21 @@
-import os, json, time, urllib.parse, requests
+import os, json, time
 from playwright.sync_api import sync_playwright
 from playwright_stealth import Stealth
 from google import genai
+import requests
 
-SHOPIFY_SITES = [
-    ("Solely Outdoors (Markham)", "Local (<3h drive)", "https://solelyoutdoors.com"),
-    ("Firearms Outlet Canada (Ajax)", "Local (<3h drive)", "https://firearmsoutletcanada.com"),
-    ("Gagnon Sports (Oshawa)", "Local (<3h drive)", "https://gagnonshootingcentre.com"),
-    ("Easthill Outdoors (Orono)", "Local (<3h drive)", "https://easthilloutdoors.com"),
-    ("Select Shooting Supplies (Cambridge)", "Local (<3h drive)", "https://selectshootingsupplies.com"),
-    ("Reliable Gun (Vancouver)", "Canada-Wide / Ship", "https://reliablegun.com")
-]
-
-BROWSER_SITES = [
+STORES = [
     ("Go Tenda (Richmond Hill)", "Local (<3h drive)", "https://gotenda.com", ["/?s=federal+steel&post_type=product", "/?s=target+load&post_type=product", "/?s=22lr&post_type=product", "/?s=300+win+mag&post_type=product"]),
+    ("Solely Outdoors (Markham)", "Local (<3h drive)", "https://solelyoutdoors.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"]),
+    ("Firearms Outlet Canada (Ajax)", "Local (<3h drive)", "https://firearmsoutletcanada.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"]),
     ("G4C Gunworks (Markham)", "Local (<3h drive)", "https://g4cgunstore.com", ["/?s=federal+steel&post_type=product", "/?s=target+load&post_type=product", "/?s=22lr&post_type=product", "/?s=300+win+mag&post_type=product"]),
     ("Al Flaherty's (Toronto)", "Local (<3h drive)", "https://alflahertys.com", ["/search.php?search_query=federal+steel", "/search.php?search_query=target+load", "/search.php?search_query=22lr", "/search.php?search_query=300+win"]),
-    ("Bullseye North (London)", "Local (<3h drive)", "https://bullseyenorth.com", ["/search?q=federal+steel", "/search?q=target+load", "/search?q=22lr", "/search?q=300+win"])
+    ("Gagnon Sports (Oshawa)", "Local (<3h drive)", "https://gagnonshootingcentre.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"]),
+    ("Easthill Outdoors (Orono)", "Local (<3h drive)", "https://easthilloutdoors.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"]),
+    ("Select Shooting Supplies (Cambridge)", "Local (<3h drive)", "https://selectshootingsupplies.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"]),
+    ("Bullseye North (London)", "Local (<3h drive)", "https://bullseyenorth.com", ["/search?q=federal+steel", "/search?q=target+load", "/search?q=22lr", "/search?q=300+win"]),
+    ("Reliable Gun (Vancouver)", "Canada-Wide / Ship", "https://reliablegun.com", ["/search?type=product&q=federal+steel", "/search?type=product&q=target+load", "/search?type=product&q=22lr", "/search?type=product&q=300+win"])
 ]
-
-KEYWORDS = ["federal steel", "target load", "22lr", "300 win"]
 
 CRITERIA = (
     "Extract products matching ANY of these 10 loads (ignore unrelated items):\n"
@@ -30,24 +26,6 @@ CRITERIA = (
     "8. Cheapest ANY brand .22 LR (any weight/count)\n9. Cheapest ANY brand .300 Win Mag 180gr\n"
     "10. Federal .300 Win Mag 200gr (any Federal line)\n"
 )
-
-def fetch_shopify_suggest(name, base):
-    lines = list()
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36"}
-    for kw in KEYWORDS:
-        q = urllib.parse.quote_plus(kw)
-        url = f"{base}/search/suggest.json?q={q}&resources[type]=product&resources[limit]=10"
-        try:
-            r = requests.get(url, headers=headers, timeout=15)
-            if r.status_code == 200:
-                prods = r.json().get("resources", {}).get("results", {}).get("products", list())
-                for p in prods:
-                    avail = "Yes" if p.get("available") else "No"
-                    lines.append(f"- {p.get('title')} | Price: ${p.get('price')} | In Stock: {avail} | Link: {base}{p.get('url')}")
-        except Exception:
-            pass
-    print(f"[Shopify API] {name}: {len(lines)} products found")
-    return "\n".join(lines)
 
 def fetch_stealth_browser(name, base, paths):
     chunks = list()
@@ -60,14 +38,14 @@ def fetch_stealth_browser(name, base, paths):
             url = base + path
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                page.wait_for_timeout(6000)
+                page.wait_for_timeout(5500)
                 cards = page.evaluate("""() => {
-                    const els = document.querySelectorAll('.product, .product-item, .product-card, .card-wrapper, li.product');
+                    const els = document.querySelectorAll('article, .card, .product, .product-item, .product-card, .card-wrapper, .grid__item, li.product');
                     let out = [];
                     els.forEach(e => {
                         const t = e.innerText.replace(/\\s+/g, ' ').trim();
                         const a = e.querySelector('a[href]');
-                        if (t.includes('$') && t.length > 15 && t.length < 500) out.push(t + ' | Link: ' + (a ? a.href : ''));
+                        if (t.includes('$') && t.length > 15 && t.length < 450) out.push(t + ' | Link: ' + (a ? a.href : ''));
                     });
                     return [...new Set(out)].join('\\n');
                 }""")
@@ -97,17 +75,7 @@ def parse_deals(name, local, default_url, text):
 
 if __name__ == "__main__":
     all_rows = list()
-    for name, local, base in SHOPIFY_SITES:
-        txt = fetch_shopify_suggest(name, base)
-        if txt:
-            try:
-                deals = parse_deals(name, local, base, txt)
-                print(f" -> Matched {len(deals)} items at {name}")
-                all_rows.extend(deals)
-            except Exception as e:
-                print(f" -> Error on {name}: {e}")
-            time.sleep(6)
-    for name, local, base, paths in BROWSER_SITES:
+    for name, local, base, paths in STORES:
         txt = fetch_stealth_browser(name, base, paths)
         if txt:
             try:
@@ -121,4 +89,4 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
-
+    
