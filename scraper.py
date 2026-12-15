@@ -143,7 +143,6 @@ def fetch_stealth_browser(name, base, kind):
     print(f"[Stealth Browser] {name}: {len(joined)} chars")
     return joined
 
-
 def extract_store_items(name, default_url, text):
     if len(text.strip()) < 50:
         return []
@@ -155,7 +154,7 @@ def extract_store_items(name, default_url, text):
         "1. G1-G8 MUST BE FEDERAL BRAND STEEL SHOT ONLY (ignore lead, bismuth, tungsten, and non-Federal brands for G1-G8).\n"
         "2. G9-G12 can be ANY brand.\n"
         "3. For shotgun shells (G1-G9): if a listing is a single box (25 rds) instead of a flat (250 rds), multiply the box price by 10 for Total Price and set Pack Size to 'Box x10 (250 rds)'. If already a flat/case, use flat price and set Pack Size to 'Flat (250 rds)'.\n"
-        "4. Return ONLY a raw JSON list of lists, where each inner list has 10 strings:\n"
+        "4. Return a JSON list of lists, where each inner list has 10 strings:\n"
         f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size, '{name}', Total Price (e.g. $149.99), Cost Per Round (e.g. $0.60), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
         "If none match, return []\n\n"
         f"DATA:\n{text[:34000]}"
@@ -163,14 +162,17 @@ def extract_store_items(name, default_url, text):
 
     for attempt in range(2):
         try:
-            res = client.models.generate_content(model="gemini-2.5-flash-lite", contents=prompt)
+            res = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+                config={"response_mime_type": "application/json"}
+            )
             return json.loads(clean_json_text(res.text))
         except Exception as e:
-            if "503" in str(e) and attempt == 0:
-                time.sleep(10)
-            else:
-                return []
+            print(f"Gemini extract error on {name}: {e}")
+            time.sleep(10)
     return []
+
 def rank_top_3_per_group(all_items):
     if not all_items:
         return []
@@ -182,36 +184,43 @@ def rank_top_3_per_group(all_items):
         "- EVERY Group ID (G1 through G12) MUST have 3 items (36 items total). NEVER output 'No local listings found'.\n"
         "- For G1-G8: ALL 3 items MUST be Federal steel loads. If fewer than 3 exact matches exist for the exact shell length/weight, fill the remaining slots (out of 3) with the cheapest available Federal steel loads in that same shot size/gauge and note '(Alt Spec)' in the Product Name.\n"
         "- For G9-G12: Any brand is allowed. Pick the 3 lowest Cost Per Round items. If fewer than 3 exact matches exist (e.g. 200gr .300 Win Mag), fill the remaining slots with the cheapest available items in that caliber/gauge.\n"
-        "- Return ONLY a raw JSON list of 36 lists, keeping the exact 10-column schema:\n"
+        "- Return a JSON list of 36 lists, keeping the exact 10-column schema:\n"
         "[Group ID, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n\n"
         f"GROUPS:\n{GROUPS}\n\n"
         f"SCRAPED ITEMS:\n{json.dumps(all_items)}"
     )
 
-    res = client.models.generate_content(model="gemini-2.5-flash-lite", contents=prompt)
-    return json.loads(clean_json_text(res.text))
-
+    try:
+        res = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config={"response_mime_type": "application/json"}
+        )
+        return json.loads(clean_json_text(res.text))
+    except Exception as e:
+        print(f"Gemini rank error: {e}")
+        return []
 
 def main():
     raw_pool = []
     for name, base, kind in STORES:
         txt = fetch_stealth_browser(name, base, kind)
         if txt:
-            try:
-                deals = extract_store_items(name, base, txt)
-                if deals:
-                    print(f"Matched {len(deals)} candidate items at {name}")
-                    raw_pool.extend(deals)
-            except Exception as e:
-                print(f"Error on {name}: {e}")
-        time.sleep(4)
+            deals = extract_store_items(name, base, txt)
+            print(f"Matched {len(deals)} candidate items at {name}")
+            if deals:
+                raw_pool.extend(deals)
+        time.sleep(5)
 
+    print(f"Total candidate items pooled: {len(raw_pool)}")
     final_top_3 = rank_top_3_per_group(raw_pool)
     if final_top_3:
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_top_3)
         print(f"Webhook: {r.status_code} - {r.text}")
         print(f"Sent {len(final_top_3)} total items (Top 3 per group).")
-
+    else:
+        print("No final items generated to send.")
 
 if __name__ == "__main__":
     main()
+
