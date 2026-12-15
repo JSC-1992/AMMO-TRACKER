@@ -168,4 +168,3 @@ if __name__ == "__main__":
     else:
         print("WARNING: 0 total rows matched across all sources.")
     print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
-    
