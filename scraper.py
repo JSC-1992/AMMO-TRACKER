@@ -90,7 +90,8 @@ def make_urls(base, kind):
         else:
             urls.append(f"{base}/search?q={q}&type=product")
     return urls
-    def fetch_stealth_browser(name, base, kind):
+    
+def fetch_stealth_browser(name, base, kind):
     if kind in ("shopify", "shopify2"):
         json_data = fetch_shopify_json(base)
         if len(json_data) > 200:
@@ -170,8 +171,6 @@ def extract_store_items(name, default_url, text):
             else:
                 return []
     return []
-
-
 def rank_top_3_per_group(all_items):
     if not all_items:
         return []
@@ -216,4 +215,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
