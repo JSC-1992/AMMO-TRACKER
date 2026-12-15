@@ -14,7 +14,7 @@ STORES = [
     {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "type": "shopify", "local": "Local (<3h drive)"},
     {"name": "Rangeview Sports (Newmarket)", "base": "https://rangeviewsports.ca", "type": "bigcommerce", "local": "Local (<3h drive)"},
     {"name": "Al Flaherty's (Toronto)", "base": "https://alflahertys.com", "type": "bigcommerce", "local": "Local (<3h drive)"},
-    {"name": "Gagnon Sports (Oshawa)", "base": "https://gagnonshootingcentre.com", "type": "shopify", "local": "Local (<3h drive)"},
+    {"name": "Gagnon Sports (Oshawa)", "base": "https://gagnonshootingcentre.com", "type": "woo", "local": "Local (<3h drive)"},
     {"name": "Easthill Outdoors (Orono)", "base": "https://easthilloutdoors.com", "type": "shopify", "local": "Local (<3h drive)"},
     {"name": "Select Shooting Supplies (Cambridge)", "base": "https://selectshootingsupplies.com", "type": "shopify", "local": "Local (<3h drive)"},
     {"name": "Bullseye North (London)", "base": "https://bullseyenorth.com", "type": "woo", "local": "Local (<3h drive)"}
@@ -57,7 +57,8 @@ def scrape_store_pages(stores, keywords):
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            viewport={"width": 1280, "height": 900}
+            viewport={"width": 1280, "height": 900},
+            ignore_https_errors=True
         )
         page = context.new_page()
         for store in stores:
@@ -65,15 +66,25 @@ def scrape_store_pages(stores, keywords):
             for kw in keywords:
                 url = build_search_url(store, kw)
                 try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                    page.wait_for_timeout(3000)
-                    text = page.inner_text("body")[:7000]
+                    try:
+                        page.goto(url, wait_until="commit", timeout=20000)
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(4500)
+                    # Strip navigation menus and footers so product cards aren't cut off
+                    text = page.evaluate("""() => {
+                        document.querySelectorAll('nav, header, footer, script, style').forEach(el => el.remove());
+                        return document.body ? document.body.innerText : '';
+                    }""")[:8500]
                     links = page.eval_on_selector_all(
                         "a[href]",
-                        "els => els.map(e => e.innerText.trim() + ' -> ' + e.href).filter(s => s.length > 15).slice(0, 25)"
+                        "els => els.map(e => e.innerText.trim().replace(/\\s+/g, ' ') + ' -> ' + e.href).filter(s => s.length > 18).slice(0, 25)"
                     )
-                    store_chunks.append(f"=== SEARCH '{kw}' ({url}) ===\n{text}\nLINKS:\n" + "\n".join(links))
-                    print(f"[OK] {store['name']} '{kw}': {len(text)} chars")
+                    if len(text.strip()) > 100:
+                        store_chunks.append(f"=== SEARCH '{kw}' ({page.url}) ===\n{text}\nLINKS:\n" + "\n".join(links))
+                        print(f"[OK] {store['name']} '{kw}': {len(text)} chars")
+                    else:
+                        print(f"[EMPTY] {store['name']} '{kw}'")
                 except Exception as e:
                     print(f"[SKIP] {store['name']} '{kw}': {e}")
             if store_chunks:
@@ -107,7 +118,7 @@ def analyze_store_with_gemini(store, combined_text):
     ]
     Do not include markdown formatting like ```json.
     
-    {combined_text[:30000]}
+    {combined_text[:34000]}
     """
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
@@ -127,7 +138,6 @@ if __name__ == "__main__":
             all_rows.extend(deals)
         except Exception as e:
             print(f" -> Gemini error on {store['name']}: {e}")
-        # Pause 6 seconds between stores so we never hit the 15-requests/minute free-tier limit
         time.sleep(6)
             
     if all_rows:
@@ -136,3 +146,4 @@ if __name__ == "__main__":
     else:
         print("WARNING: 0 total rows matched across all sources.")
     print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
+    
