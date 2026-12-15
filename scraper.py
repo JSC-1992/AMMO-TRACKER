@@ -5,36 +5,47 @@ from google import genai
 import requests
 
 STORES = [
-    ("Go Tenda (Richmond Hill)", "Local (<3h drive)", "https://gotenda.com", "woo"),
-    ("Easthill Outdoors (Orono)", "Local (<3h drive)", "https://easthilloutdoors.com", "shopify"),
-    ("Solely Outdoors (Markham)", "Local (<3h drive)", "https://solelyoutdoors.com", "shopify"),
-    ("Firearms Outlet Canada (Ajax)", "Local (<3h drive)", "https://firearmsoutletcanada.com", "shopify2"),
-    ("Gagnon Sports (Oshawa)", "Local (<3h drive)", "https://gagnonshootingcentre.com", "shopify2"),
-    ("Select Shooting Supplies (Cambridge)", "Local (<3h drive)", "https://selectshootingsupplies.com", "shopify2"),
-    ("G4C Gunworks (Markham)", "Local (<3h drive)", "https://g4cgunstore.com", "woo"),
-    ("Al Flaherty's (Toronto)", "Local (<3h drive)", "https://alflahertys.com", "big"),
-    ("Bullseye North (London)", "Local (<3h drive)", "https://bullseyenorth.com", "shopify2"),
-    ("Reliable Gun (Vancouver)", "Canada-Wide / Ship", "https://reliablegun.com", "shopify2")
+    ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", "big"),
+    ("Go Tenda (Richmond Hill)", "https://gotenda.com", "woo"),
+    ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", "shopify"),
+    ("G4C Gunworks (Markham)", "https://g4cgunstore.com", "woo"),
+    ("Al Flaherty's (Toronto)", "https://alflahertys.com", "big"),
+    ("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", "shopify2"),
+    ("Gagnon Sports (Oshawa)", "https://gagnonshootingcentre.com", "shopify2"),
+    ("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", "shopify"),
+    ("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com", "shopify2"),
+    ("Shooter's Choice (Waterloo)", "https://shooterschoice.com", "woo"),
+    ("Bullseye North (London)", "https://bullseyenorth.com", "shopify2"),
+    ("Tackle & Field / Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", "woo")
 ]
 
 TERMS = ["federal+steel", "target+load", "22lr", "300+win"]
 
-CRITERIA = (
-    "Extract products matching ANY of these 10 loads (ignore unrelated items):\n"
-    "1. Federal 12ga 2-3/4in 1oz #6 Steel (box or flat)\n2. Federal 12ga 2-3/4in 1-1/4oz #6 Steel (box or flat)\n"
-    "3. Federal 12ga 3in 1oz #2 Steel (box or flat)\n4. Federal 12ga 3in 1-1/4oz #2 Steel (box or flat)\n"
-    "5. Federal 12ga 3in 1oz #BB Steel (box or flat)\n6. Federal 12ga 3in 1-1/4oz #BB Steel (box or flat)\n"
-    "7. Cheapest ANY brand 12ga 2-3/4in #7.5 target load (boxes and flats)\n"
-    "8. Cheapest ANY brand .22 LR (any weight/count)\n9. Cheapest ANY brand .300 Win Mag 180gr\n"
-    "10. Federal .300 Win Mag 200gr (any Federal line)\n"
-)
+GROUPS = """
+Match each product to one of these exact 13 Group IDs:
+G1: Federal 12ga 2-3/4" 7/8 oz #6 Steel
+G2: Federal 12ga 2-3/4" 1 oz #6 Steel
+G3: Federal 12ga 2-3/4" 1-1/8 oz #6 Steel
+G4: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel
+G5: Federal 12ga 3" 1 oz #2 Steel
+G6: Federal 12ga 3" 1-1/4 oz #2 Steel
+G7: Federal 12ga 3" 1 oz #BB Steel
+G8: Federal 12ga 3" 1-1/4 oz #BB Steel
+G9: Cheapest 12ga 2-3/4" #7.5 Target Load (any brand/weight)
+G10: Cheapest .22 LR (any brand/weight/quantity)
+G11: Cheapest .300 Win Mag (any brand/grain)
+G12: Federal .300 Win Mag 200gr (any Federal line)
+"""
 
-def make_url(base, kind, term):
+def make_urls(base, kind):
     q, a = chr(63), chr(38)
-    if kind == "woo": return base + "/" + q + "s=" + term + a + "post_type=product"
-    if kind == "big": return base + "/search.php" + q + "search_query=" + term
-    if kind == "shopify2": return base + "/search" + q + "q=" + term
-    return base + "/search" + q + "type=product" + a + "q=" + term
+    urls = list()
+    for term in TERMS:
+        if kind == "woo": urls.append(base + "/" + q + "s=" + term + a + "post_type=product")
+        elif kind == "big": urls.append(base + "/search.php" + q + "search_query=" + term)
+        elif kind == "shopify2": urls.append(base + "/search" + q + "q=" + term)
+        else: urls.append(base + "/search" + q + "type=product" + a + "q=" + term)
+    return urls
 
 def fetch_stealth_browser(name, base, kind):
     chunks = list()
@@ -43,51 +54,52 @@ def fetch_stealth_browser(name, base, kind):
         context = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", ignore_https_errors=True)
         page = context.new_page()
         Stealth().apply_stealth_sync(page)
-        for term in TERMS:
-            url = make_url(base, kind, term)
+        for url in make_urls(base, kind):
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                page.wait_for_timeout(5500)
-                cards = page.evaluate("""() => {
-                    document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());
-                    let out = [];
+                page.wait_for_timeout(5000)
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
+                page.wait_for_timeout(1000)
+                data = page.evaluate("""() => {
+                    document.querySelectorAll('nav, header, footer, aside, script, style').forEach(e => e.remove());
+                    const txt = document.body ? document.body.innerText.replace(/\\n{2,}/g, '\\n').trim() : '';
+                    let links = [];
                     document.querySelectorAll('a[href]').forEach(a => {
-                        const box = a.closest('li, article, [class*="product"], [class*="card"], [class*="grid"]');
-                        if (!box) return;
-                        const t = box.innerText.replace(/\\s+/g, ' ').trim();
-                        if (t.includes('$') && t.length > 20 && t.length < 260 && a.href.includes('http')) {
-                            out.push(t + ' | Link: ' + a.href);
-                        }
+                        const t = a.innerText.replace(/\\s+/g, ' ').trim();
+                        if (t.length > 14 && a.href.includes('http')) links.push(t + ' -> ' + a.href);
                     });
-                    return [...new Set(out)].join('\\n');
+                    return txt.slice(0, 6000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 25).join('\\n');
                 }""")
-                if cards: chunks.append(cards)
+                if data and "$" in data:
+                    chunks.append(f"=== {url} ===\n{data}")
             except Exception:
                 pass
         browser.close()
-    joined = "\n".join(chunks)
+    joined = "\n\n".join(chunks)
     print(f"[Stealth Browser] {name}: {len(joined)} chars")
     return joined
 
-def parse_deals(name, local, default_url, text):
-    if len(text.strip()) < 30: return list()
+def parse_deals(name, default_url, text):
+    if len(text.strip()) < 50: return list()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
-        f"Review listings from {name} and extract matches for:\n{CRITERIA}\nIf none match return: []\n"
-        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 13 strings in this exact column order:\n"
-        "Col 1: Category (Hunting, Target, Rimfire, or Centerfire)\n"
-        "Col 2: Target Load (which of the 10 loads it matches)\n"
+        f"Review listings from {name} and extract matches for:\n{GROUPS}\nIf none match return: []\n"
+        "IMPORTANT RULE FOR SHOTGUN SHELLS (G1-G9): If a listing is a single box (25 rounds) instead of a flat (250 rounds), "
+        "multiply the box price by 10 for the Price column and set Pack Size to 'Box x10 (250 rds)'. If it is already a flat/case (250 rds), keep the flat price and set Pack Size to 'Flat (250 rds)'.\n"
+        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 13 strings in this exact order:\n"
+        "Col 1: Group ID (MUST be G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, or G12)\n"
+        "Col 2: Spec / Grain / Weight (e.g. '7/8 oz #6', '1-1/8 oz', '36gr 500rds', '180gr', '200gr')\n"
         "Col 3: Product Name\n"
-        "Col 4: Pack Size (MUST be 'Flat/Case' if 250+ rounds/case/brick, otherwise 'Box')\n"
+        "Col 4: Pack Size ('Flat (250 rds)', 'Box x10 (250 rds)', or round count for .22LR/.300 Win)\n"
         f"Col 5: Retailer (MUST be '{name}')\n"
-        f"Col 6: Pickup Zone (MUST be '{local}')\n"
-        "Col 7: Price ($ CAD)\n"
-        "Col 8: Cost Per Round (e.g. $0.42)\n"
+        "Col 6: Pickup Zone ('Local (<3h drive)')\n"
+        "Col 7: Total Price ($ CAD numeric format like $149.99)\n"
+        "Col 8: Cost Per Round (e.g. $0.60)\n"
         "Col 9: In Stock ('Yes' or 'No')\n"
         "Col 10: On Sale? ('Yes' or 'No')\n"
         "Col 11: Sale Start / End (dates if shown, else 'Not listed')\n"
-        "Col 12: Shipping ($0 Local Pickup if Local, else shipping info)\n"
-        f"Col 13: Link (exact product Link from text, else '{default_url}')\n\n{text[:32000]}"
+        "Col 12: Shipping ('$0 Local Pickup')\n"
+        f"Col 13: Link (exact product Link from LINKS if shown, else '{default_url}')\n\n{text[:32000]}"
     )
     for attempt in range(2):
         try:
@@ -101,11 +113,11 @@ def parse_deals(name, local, default_url, text):
 
 if __name__ == "__main__":
     all_rows = list()
-    for name, local, base, kind in STORES:
+    for name, base, kind in STORES:
         txt = fetch_stealth_browser(name, base, kind)
         if txt:
             try:
-                deals = parse_deals(name, local, base, txt)
+                deals = parse_deals(name, base, txt)
                 print(f" -> Matched {len(deals)} items at {name}")
                 all_rows.extend(deals)
             except Exception as e:
@@ -115,4 +127,3 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
-
