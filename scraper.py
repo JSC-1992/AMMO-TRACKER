@@ -25,20 +25,20 @@ STORES = [
 
 TERMS = ["federal", "7.5", "22lr", "300 win"]
 
-GROUPS = """
-G1: Federal 12ga 2-3/4" 7/8 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)
-G2: Federal 12ga 2-3/4" 1 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)
-G3: Federal 12ga 2-3/4" 1-1/4 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)
-G4: Federal 12ga 2-3/4" 1-1/8 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)
-G5: Federal 12ga 3" 1 oz #2 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #2 steel any length/weight)
-G6: Federal 12ga 3" 1-1/4 oz #4 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #4 steel any length/weight)
-G7: Federal 12ga 3" 1-1/4 oz #2 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #2 steel any length/weight)
-G8: Federal 12ga 3" 1-1/4 oz #BB STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #BB steel any length/weight)
-G9: Cheapest 12ga 2-3/4" #7.5 Target Load (ANY brand, 1 oz or 1-1/8 oz. Fallback if <3: cheapest 12ga target/birdshot load any brand)
-G10: Cheapest .22 LR Only (ANY brand, any grain weight, any round count. Strictly .22 LR - ignore .22 WMR/.22 Mag/.22 Short)
-G11: Cheapest .300 Win Mag (ANY brand, any grain weight. Fallback if <3: cheapest .300 Win Mag available)
-G12: Cheapest .300 Win Mag 200 grain (ANY brand. Fallback if <3: cheapest .300 Win Mag in 180gr or any grain weight)
-"""
+GROUPS = (
+    "G1: Federal 12ga 2-3/4 7/8 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)\n"
+    "G2: Federal 12ga 2-3/4 1 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)\n"
+    "G3: Federal 12ga 2-3/4 1-1/4 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)\n"
+    "G4: Federal 12ga 2-3/4 1-1/8 oz #6 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #6 steel any length/weight)\n"
+    "G5: Federal 12ga 3 1 oz #2 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #2 steel any length/weight)\n"
+    "G6: Federal 12ga 3 1-1/4 oz #4 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #4 steel any length/weight)\n"
+    "G7: Federal 12ga 3 1-1/4 oz #2 STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #2 steel any length/weight)\n"
+    "G8: Federal 12ga 3 1-1/4 oz #BB STEEL (MUST BE FEDERAL STEEL. Fallback if <3: cheapest Federal 12ga #BB steel any length/weight)\n"
+    "G9: Cheapest 12ga 2-3/4 #7.5 Target Load (ANY brand, 1 oz or 1-1/8 oz. Fallback if <3: cheapest 12ga target/birdshot load any brand)\n"
+    "G10: Cheapest .22 LR Only (ANY brand, any grain weight, any round count. Strictly .22 LR - ignore .22 WMR/.22 Mag/.22 Short)\n"
+    "G11: Cheapest .300 Win Mag (ANY brand, any grain weight. Fallback if <3: cheapest .300 Win Mag available)\n"
+    "G12: Cheapest .300 Win Mag 200 grain (ANY brand. Fallback if <3: cheapest .300 Win Mag in 180gr or any grain weight)\n"
+)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -47,8 +47,12 @@ HEADERS = {
 }
 
 
+def clean_json_text(text):
+    fence = chr(96) * 3
+    return text.strip().removeprefix(fence + "json").removeprefix(fence).removesuffix(fence).strip()
+
+
 def fetch_shopify_json(base):
-    """Bypasses Cloudflare HTML blocks on Shopify stores using the predictive search JSON API."""
     chunks = []
     for term in TERMS:
         url = f"{base}/search/suggest.json?q={requests.utils.quote(term)}&resources[type]=product&resources[limit]=25"
@@ -86,10 +90,7 @@ def make_urls(base, kind):
         else:
             urls.append(f"{base}/search?q={q}&type=product")
     return urls
-
-
-def fetch_stealth_browser(name, base, kind):
-    # Try fast Shopify JSON endpoint first for Shopify stores
+    def fetch_stealth_browser(name, base, kind):
     if kind in ("shopify", "shopify2"):
         json_data = fetch_shopify_json(base)
         if len(json_data) > 200:
@@ -117,17 +118,20 @@ def fetch_stealth_browser(name, base, kind):
                 page.wait_for_timeout(4500)
                 page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
                 page.wait_for_timeout(1500)
-                data = page.evaluate("""() => {
-                    document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());
-                    const main = document.querySelector('main, #main-content, #primary, .products, .productGrid');
-                    const root = main && main.innerText.length > 300 ? main : document.body;
-                    let links = [];
-                    (root || document).querySelectorAll('a[href]').forEach(a => {
-                        const t = a.innerText.replace(/\\s+/g, ' ').trim();
-                        if (t.length > 12 && a.href.includes('http')) links.push(t + ' -> ' + a.href);
-                    });
-                    return root.innerText.slice(0, 8000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 35).join('\\n');
-                }""")
+                js_code = (
+                    "() => {"
+                    "document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());"
+                    "const main = document.querySelector('main, #main-content, #primary, .products, .productGrid');"
+                    "const root = main && main.innerText.length > 300 ? main : document.body;"
+                    "let links = [];"
+                    "(root || document).querySelectorAll('a[href]').forEach(a => {"
+                    "const t = a.innerText.replace(/\\s+/g, ' ').trim();"
+                    "if (t.length > 12 && a.href.includes('http')) links.push(t + ' | ' + a.href);"
+                    "});"
+                    "return root.innerText.slice(0, 8000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 35).join('\\n');"
+                    "}"
+                )
+                data = page.evaluate(js_code)
                 if data and "$" in data:
                     chunks.append(f"=== {url} ===\n{data}")
             except Exception:
@@ -143,25 +147,23 @@ def extract_store_items(name, default_url, text):
     if len(text.strip()) < 50:
         return []
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    prompt = f"""Extract all IN-STOCK ammunition listings from {name} ({default_url}) that match ANY of these categories:
-{GROUPS}
-
-RULES:
-1. G1-G8 MUST BE FEDERAL BRAND STEEL SHOT ONLY (ignore lead, bismuth, tungsten, and non-Federal brands for G1-G8).
-2. G9-G12 can be ANY brand.
-3. For shotgun shells (G1-G9): if a listing is a single box (25 rds) instead of a flat (250 rds), multiply the box price by 10 for Total Price and set Pack Size to 'Box x10 (250 rds)'. If already a flat/case, use flat price and set Pack Size to 'Flat (250 rds)'.
-4. Return ONLY a raw JSON list of lists, where each inner list has 10 strings:
-[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size, '{name}', Total Price (e.g. $149.99), Cost Per Round (e.g. $0.60), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]
-If none match, return []
-
-DATA:
-{text[:34000]}"""
+    prompt = (
+        f"Extract all IN-STOCK ammunition listings from {name} ({default_url}) that match ANY of these categories:\n"
+        f"{GROUPS}\n\n"
+        "RULES:\n"
+        "1. G1-G8 MUST BE FEDERAL BRAND STEEL SHOT ONLY (ignore lead, bismuth, tungsten, and non-Federal brands for G1-G8).\n"
+        "2. G9-G12 can be ANY brand.\n"
+        "3. For shotgun shells (G1-G9): if a listing is a single box (25 rds) instead of a flat (250 rds), multiply the box price by 10 for Total Price and set Pack Size to 'Box x10 (250 rds)'. If already a flat/case, use flat price and set Pack Size to 'Flat (250 rds)'.\n"
+        "4. Return ONLY a raw JSON list of lists, where each inner list has 10 strings:\n"
+        f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size, '{name}', Total Price (e.g. $149.99), Cost Per Round (e.g. $0.60), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
+        "If none match, return []\n\n"
+        f"DATA:\n{text[:34000]}"
+    )
 
     for attempt in range(2):
         try:
             res = client.models.generate_content(model="gemini-2.5-flash-lite", contents=prompt)
-            raw = res.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-            return json.loads(raw)
+            return json.loads(clean_json_text(res.text))
         except Exception as e:
             if "503" in str(e) and attempt == 0:
                 time.sleep(10)
@@ -171,29 +173,47 @@ DATA:
 
 
 def rank_top_3_per_group(all_items):
-    """Uses Gemini to guarantee 3 cheapest options per group G1-G12 across all stores with fallbacks."""
     if not all_items:
         return []
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    prompt = f"""You are given all scraped in-stock ammunition items across Ontario retailers within a 3-hour commute.
-For EACH Group ID from G1 to G12 below, select the **3 CHEAPEST options** sorted by Cost Per Round (lowest to highest).
-
-CRITICAL RULES:
-- EVERY Group ID (G1 through G12) MUST have **3 items** (36 items total). NEVER output "No local listings found".
-- For G1-G8: ALL 3 items MUST be **Federal** steel loads. If fewer than 3 exact matches exist for the exact shell length/weight, fill the remaining slots (out of 3) with the cheapest available Federal steel loads in that same shot size/gauge and note "(Alt Spec)" in the Product Name.
-- For G9-G12: Any brand is allowed. Pick the 3 lowest Cost Per Round items. If fewer than 3 exact matches exist (e.g. 200gr .300 Win Mag), fill the remaining slots with the cheapest available items in that caliber/gauge.
-- Return ONLY a raw JSON list of 36 lists, keeping the exact 10-column schema:
-[Group ID, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]
-
-GROUPS:
-{GROUPS}
-
-SCRAPED ITEMS:
-{json.dumps(all_items)}"""
+    prompt = (
+        "You are given all scraped in-stock ammunition items across Ontario retailers within a 3-hour commute.\n"
+        "For EACH Group ID from G1 to G12 below, select the 3 CHEAPEST options sorted by Cost Per Round (lowest to highest).\n\n"
+        "CRITICAL RULES:\n"
+        "- EVERY Group ID (G1 through G12) MUST have 3 items (36 items total). NEVER output 'No local listings found'.\n"
+        "- For G1-G8: ALL 3 items MUST be Federal steel loads. If fewer than 3 exact matches exist for the exact shell length/weight, fill the remaining slots (out of 3) with the cheapest available Federal steel loads in that same shot size/gauge and note '(Alt Spec)' in the Product Name.\n"
+        "- For G9-G12: Any brand is allowed. Pick the 3 lowest Cost Per Round items. If fewer than 3 exact matches exist (e.g. 200gr .300 Win Mag), fill the remaining slots with the cheapest available items in that caliber/gauge.\n"
+        "- Return ONLY a raw JSON list of 36 lists, keeping the exact 10-column schema:\n"
+        "[Group ID, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n\n"
+        f"GROUPS:\n{GROUPS}\n\n"
+        f"SCRAPED ITEMS:\n{json.dumps(all_items)}"
+    )
 
     res = client.models.generate_content(model="gemini-2.5-flash-lite", contents=prompt)
-    raw = res.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    return json.loads(raw)
+    return json.loads(clean_json_text(res.text))
+
+
+def main():
+    raw_pool = []
+    for name, base, kind in STORES:
+        txt = fetch_stealth_browser(name, base, kind)
+        if txt:
+            try:
+                deals = extract_store_items(name, base, txt)
+                if deals:
+                    print(f"Matched {len(deals)} candidate items at {name}")
+                    raw_pool.extend(deals)
+            except Exception as e:
+                print(f"Error on {name}: {e}")
+        time.sleep(4)
+
+    final_top_3 = rank_top_3_per_group(raw_pool)
+    if final_top_3:
+        r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_top_3)
+        print(f"Webhook: {r.status_code} - {r.text}")
+        print(f"Sent {len(final_top_3)} total items (Top 3 per group).")
 
 
 if __name__ == "__main__":
+    main()
+    
