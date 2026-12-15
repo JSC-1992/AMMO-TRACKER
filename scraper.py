@@ -163,7 +163,7 @@ def extract_store_items(name, default_url, text):
     for attempt in range(2):
         try:
             res = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=prompt,
                 config={"response_mime_type": "application/json"}
             )
@@ -192,7 +192,7 @@ def rank_top_3_per_group(all_items):
 
     try:
         res = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt,
             config={"response_mime_type": "application/json"}
         )
