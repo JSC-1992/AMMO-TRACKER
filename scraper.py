@@ -7,26 +7,43 @@ from google import genai
 
 # --- CONFIGURATION ---
 TARGETS = [
-    # 1. Ammobin Canada-Wide (indexes dozens of Canadian gun stores in one table)
+    # 1. Ammobin Canada-Wide (covers dozens of Canadian gun stores in one table)
     {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/shotgun/12-gauge"},
     {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/rimfire/22-lr"},
     {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/centerfire/300-win-mag"},
 
-    # 2. Solely Outdoors (Markham - ~45 min from Bradford)
+    # 2. Go Tenda (Richmond Hill - ~35 min from Bradford)
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/shotgun-ammo/"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/shotgun-ammo/page/2/"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rimfire-ammo/"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rifle-ammo/300-win-mag/"},
+
+    # 3. Solely Outdoors (Markham - ~45 min from Bradford)
     {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/collections/ammunition"},
-    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=federal+steel"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/collections/ammunition?page=2"},
     {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=22lr"},
     {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=300+win"},
 
-    # 3. Firearms Outlet Canada (Ajax - ~1 hr 5 min from Bradford)
-    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/shotgun-ammunition"},
+    # 4. Firearms Outlet Canada (Ajax - ~1 hr 5 min from Bradford)
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/shotgun-ammunition?page=1"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/shotgun-ammunition?page=2"},
     {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/rimfire-ammunition"},
     {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/rifle-ammunition"},
 
-    # 4. Go Tenda (Richmond Hill - ~35 min from Bradford)
-    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/shotgun-ammo/"},
-    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rimfire-ammo/"},
-    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rifle-ammo/300-win-mag/"}
+    # 5. G4C Gunworks (Markham - ~45 min from Bradford)
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "base": "https://g4cgunstore.com", "path": "/product-category/ammunition/shotgun-ammunition/"},
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "base": "https://g4cgunstore.com", "path": "/product-category/ammunition/rimfire-ammunition/"},
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "base": "https://g4cgunstore.com", "path": "/product-category/ammunition/rifle-ammunition/"},
+
+    # 6. Al Flaherty's (Toronto - ~55 min from Bradford)
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "base": "https://alflahertys.com", "path": "/ammunition/shotgun-ammunition/"},
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "base": "https://alflahertys.com", "path": "/ammunition/rimfire-ammunition/"},
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "base": "https://alflahertys.com", "path": "/ammunition/centerfire-rifle-ammunition/"},
+
+    # 7. Bullseye North (London - ~2 hr 20 min from Bradford)
+    {"name": "Bullseye North (London)", "local": "Local (<3h drive)", "base": "https://bullseyenorth.com", "path": "/shotgun-ammunition"},
+    {"name": "Bullseye North (London)", "local": "Local (<3h drive)", "base": "https://bullseyenorth.com", "path": "/rimfire-ammunition"},
+    {"name": "Bullseye North (London)", "local": "Local (<3h drive)", "base": "https://bullseyenorth.com", "path": "/centerfire-rifle-ammunition"}
 ]
 
 STRICT_CRITERIA = """
@@ -62,6 +79,9 @@ def scrape_product_cards(targets):
                 except Exception:
                     pass
                 page.wait_for_timeout(4500)
+                # Scroll down once so lazy-loaded tables (like Ammobin) render
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
+                page.wait_for_timeout(1500)
                 cards = page.evaluate("""() => {
                     const selectors = [
                         '.product', '.product-item', '.product-card', '.grid-product',
@@ -121,37 +141,3 @@ def analyze_with_gemini(store_name, local_label, default_url, raw_cards):
       "Sale Start / End (exact dates if shown, else 'Not listed')",
       "Shipping & Handling Notes ('\$0 Local Pickup' if Local (<3h drive), or free shipping threshold/flat rate if listed, else 'Calc at checkout')",
       "Link (exact product Link from the data if shown, otherwise '{default_url}')"
-    ]
-    Do not include markdown formatting like ```json.
-    
-    PRODUCT LISTINGS:
-    {raw_cards[:32000]}
-    """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
-    clean_json = response.text.strip().removeprefix("```json").removesuffix("```").strip()
-    return json.loads(clean_json)
-
-if __name__ == "__main__":
-    all_rows = list()
-    by_retailer = scrape_product_cards(TARGETS)
-    
-    for (store_name, local_label), url_chunks in by_retailer.items():
-        combined_text = "\n\n".join([f"SOURCE URL: {u}\n{c}" for u, c in url_chunks])
-        default_url = url_chunks[0][0]
-        try:
-            deals = analyze_with_gemini(store_name, local_label, default_url, combined_text)
-            print(f" -> Matched {len(deals)} items at {store_name}")
-            all_rows.extend(deals)
-        except Exception as e:
-            print(f" -> Gemini error on {store_name}: {e}")
-        time.sleep(7)
-            
-    if all_rows:
-        resp = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
-        print(f"Google Sheet webhook status: {resp.status_code} - {resp.text}")
-    else:
-        print("WARNING: 0 total rows matched across all sources.")
-    print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
