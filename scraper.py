@@ -72,12 +72,14 @@ def fetch_shopify_ammo(store):
 
 def fetch_arsenalforce_searches(keywords):
     results = list()
+    base_af = "https://arsenalforce.ca"
+    path_af = "/products?searchText="
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
         for kw in keywords:
             q = urllib.parse.quote_plus(kw)
-            url = f"https://arsenalforce.ca{q}&inStock=true"
+            url = base_af + path_af + q + "&inStock=true"
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_timeout(4000)
