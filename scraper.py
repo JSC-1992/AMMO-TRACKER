@@ -31,7 +31,7 @@ def extract_deals_with_gemini(url, page_text):
     {page_text}
     """
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
     )
     clean_json = response.text.strip().removeprefix("```json").removesuffix("```").strip()
