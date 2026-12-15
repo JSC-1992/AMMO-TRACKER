@@ -22,15 +22,15 @@ STORES = [
 TERMS = ["federal", "7.5", "22lr", "300+win"]
 
 GROUPS = """
-Match each product to one of these exact 12 Group IDs:
-G1: Federal 12ga 2-3/4" 7/8 oz #6 Steel
-G2: Federal 12ga 2-3/4" 1 oz #6 Steel
-G3: Federal 12ga 2-3/4" 1-1/8 oz #6 Steel
-G4: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel
-G5: Federal 12ga 3" 1 oz #2 Steel
-G6: Federal 12ga 3" 1-1/4 oz #2 Steel
-G7: Federal 12ga 3" 1 oz #BB Steel
-G8: Federal 12ga 3" 1-1/4 oz #BB Steel
+Match each product strictly to one of these 12 Group IDs (for G1-G8, MUST be STEEL shot—ignore lead Game Loads!):
+G1: Federal 12ga 2-3/4" 7/8 oz #6 STEEL
+G2: Federal 12ga 2-3/4" 1 oz #6 STEEL
+G3: Federal 12ga 2-3/4" 1-1/4 oz #6 STEEL
+G4: Federal 12ga 2-3/4" 1-1/8 oz #6 STEEL
+G5: Federal 12ga 3" 1 oz #2 STEEL
+G6: Federal 12ga 3" 1-1/4 oz #2 STEEL
+G7: Federal 12ga 3" 1 oz #BB STEEL
+G8: Federal 12ga 3" 1-1/4 oz #BB STEEL
 G9: Cheapest 12ga 2-3/4" #7.5 Target Load (any brand/weight)
 G10: Cheapest .22 LR (any brand/weight/quantity)
 G11: Cheapest .300 Win Mag (any brand/grain)
@@ -88,20 +88,19 @@ def parse_deals(name, default_url, text):
         f"Review listings from {name} and extract matches for:\n{GROUPS}\nIf none match return: []\n"
         "IMPORTANT RULE FOR SHOTGUN SHELLS (G1-G9): If a listing is a single box (25 rounds) instead of a flat (250 rounds), "
         "multiply the box price by 10 for the Price column and set Pack Size to 'Box x10 (250 rds)'. If it is already a flat/case (250 rds), keep the flat price and set Pack Size to 'Flat (250 rds)'.\n"
-        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 13 strings in this exact order:\n"
+        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 12 strings in this exact order:\n"
         "Col 1: Group ID (MUST be G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, or G12)\n"
-        "Col 2: Spec / Grain / Weight (e.g. '7/8 oz #6', '1-1/8 oz', '36gr 500rds', '180gr', '200gr')\n"
+        "Col 2: Spec / Weight / Grain (e.g. '1 oz', '1-1/8 oz', '36gr - 500 rds', '40gr - 50 rds', '180gr', '200gr')\n"
         "Col 3: Product Name\n"
         "Col 4: Pack Size ('Flat (250 rds)', 'Box x10 (250 rds)', or round count for .22LR/.300 Win)\n"
         f"Col 5: Retailer (MUST be '{name}')\n"
-        "Col 6: Pickup Zone ('Local (<3h drive)')\n"
-        "Col 7: Total Price ($ CAD numeric format like $149.99)\n"
-        "Col 8: Cost Per Round (e.g. $0.60)\n"
-        "Col 9: In Stock ('Yes' or 'No')\n"
-        "Col 10: On Sale? ('Yes' or 'No')\n"
-        "Col 11: Sale Start / End (dates if shown, else 'Not listed')\n"
-        "Col 12: Shipping ('$0 Local Pickup')\n"
-        f"Col 13: Link (exact product Link from LINKS if shown, else '{default_url}')\n\n{text[:34000]}"
+        "Col 6: Total Price ($ CAD numeric format like $149.99)\n"
+        "Col 7: Cost Per Round (e.g. $0.60)\n"
+        "Col 8: In Stock ('Yes' or 'No')\n"
+        "Col 9: On Sale? ('Yes' or 'No')\n"
+        "Col 10: Sale Start / End (dates if shown, else 'Not listed')\n"
+        "Col 11: Shipping & Handling ('$0 Local Pickup')\n"
+        f"Col 12: Link (exact product Link from LINKS if shown, else '{default_url}')\n\n{text[:34000]}"
     )
     for attempt in range(2):
         try:
