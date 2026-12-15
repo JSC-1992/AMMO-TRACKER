@@ -1,124 +1,131 @@
 import os
 import json
 import time
-import urllib.parse
 import requests
 from playwright.sync_api import sync_playwright
 from google import genai
 
 # --- CONFIGURATION ---
-STORES = [
-    {"name": "Solely Outdoors (Markham)", "base": "https://solelyoutdoors.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Go Tenda (Richmond Hill)", "base": "https://gotenda.com", "type": "woo", "local": "Local (<3h drive)"},
-    {"name": "G4C Gunworks (Markham)", "base": "https://g4cgunstore.com", "type": "woo", "local": "Local (<3h drive)"},
-    {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Rangeview Sports (Newmarket)", "base": "https://rangeviewsports.ca", "type": "bigcommerce", "local": "Local (<3h drive)"},
-    {"name": "Al Flaherty's (Toronto)", "base": "https://alflahertys.com", "type": "bigcommerce", "local": "Local (<3h drive)"},
-    {"name": "Gagnon Sports (Oshawa)", "base": "https://gagnonshootingcentre.com", "type": "woo", "local": "Local (<3h drive)"},
-    {"name": "Easthill Outdoors (Orono)", "base": "https://easthilloutdoors.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Select Shooting Supplies (Cambridge)", "base": "https://selectshootingsupplies.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Bullseye North (London)", "base": "https://bullseyenorth.com", "type": "woo", "local": "Local (<3h drive)"}
-]
+TARGETS = [
+    # 1. Ammobin Canada-Wide (indexes dozens of Canadian gun stores in one table)
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/shotgun/12-gauge"},
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/rimfire/22-lr"},
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "base": "https://ammobin.ca", "path": "/en/centerfire/300-win-mag"},
 
-KEYWORDS = [
-    "Federal steel",
-    "7.5 target",
-    "22lr",
-    "300 win mag"
+    # 2. Solely Outdoors (Markham - ~45 min from Bradford)
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/collections/ammunition"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=federal+steel"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=22lr"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "base": "https://solelyoutdoors.com", "path": "/search?type=product&q=300+win"},
+
+    # 3. Firearms Outlet Canada (Ajax - ~1 hr 5 min from Bradford)
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/shotgun-ammunition"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/rimfire-ammunition"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "base": "https://firearmsoutletcanada.com", "path": "/ammunition/rifle-ammunition"},
+
+    # 4. Go Tenda (Richmond Hill - ~35 min from Bradford)
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/shotgun-ammo/"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rimfire-ammo/"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "base": "https://gotenda.com", "path": "/product-category/ammunition/rifle-ammo/300-win-mag/"}
 ]
 
 STRICT_CRITERIA = """
-ONLY extract products that strictly match one of these 10 requirements (ignore everything else):
-1. Hunting load: Federal 12ga 2-3/4" 1 oz #6 Steel (include both single boxes and flats/cases)
-2. Hunting load: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel (include both single boxes and flats/cases)
-3. Hunting load: Federal 12ga 3" 1 oz #2 Steel (include both single boxes and flats/cases)
-4. Hunting load: Federal 12ga 3" 1-1/4 oz #2 Steel (include both single boxes and flats/cases)
-5. Hunting load: Federal 12ga 3" 1 oz #BB Steel (include both single boxes and flats/cases)
-6. Hunting load: Federal 12ga 3" 1-1/4 oz #BB Steel (include both single boxes and flats/cases)
-7. Cheapest target load: Any brand 12ga 2-3/4" #7.5 lead target load, any shot weight (include both boxes and flats/cases)
-8. Cheapest rimfire: Any brand .22 LR, any grain weight, any round count
-9. Cheapest centerfire: Any brand .300 Win Mag 180 grain
+Extract products that match ANY of these 10 requirements (ignore unrelated calibers/loads):
+1. Hunting load: Federal 12ga 2-3/4" 1 oz #6 Steel (boxes or flats/cases)
+2. Hunting load: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel (boxes or flats/cases)
+3. Hunting load: Federal 12ga 3" 1 oz #2 Steel (boxes or flats/cases)
+4. Hunting load: Federal 12ga 3" 1-1/4 oz #2 Steel (boxes or flats/cases)
+5. Hunting load: Federal 12ga 3" 1 oz #BB Steel (boxes or flats/cases)
+6. Hunting load: Federal 12ga 3" 1-1/4 oz #BB Steel (boxes or flats/cases)
+7. Target load: ANY brand 12ga 2-3/4" #7.5 lead target load, any shot weight (extract the cheapest boxes and flats/cases found)
+8. Rimfire: ANY brand .22 LR, any grain weight, any round count (extract the cheapest boxes/bricks found)
+9. Centerfire: ANY brand .300 Win Mag 180 grain (extract all/cheapest found)
 10. Specific centerfire: Federal .300 Win Mag 200 grain (any Federal line: Power-Shok, Non-Typical, Terminal Ascent, Fusion, Gold Medal)
 """
 # ---------------------
 
-def build_search_url(store, kw):
-    q = urllib.parse.quote_plus(kw)
-    if store["type"] == "woo":
-        return store["base"] + "/?s=" + q + "&post_type=product"
-    elif store["type"] == "bigcommerce":
-        return store["base"] + "/search.php?search_query=" + q
-    else:
-        return store["base"] + "/search?type=product&q=" + q
-
-def scrape_store_pages(stores, keywords):
-    grouped_results = list()
+def scrape_product_cards(targets):
+    grouped_by_store = dict()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            viewport={"width": 1280, "height": 900},
+            viewport={"width": 1280, "height": 1000},
             ignore_https_errors=True
         )
         page = context.new_page()
-        for store in stores:
-            store_chunks = list()
-            for kw in keywords:
-                url = build_search_url(store, kw)
+        for t in targets:
+            full_url = t["base"] + t["path"]
+            try:
                 try:
-                    try:
-                        page.goto(url, wait_until="commit", timeout=20000)
-                    except Exception:
-                        pass
-                    page.wait_for_timeout(4500)
-                    # Strip navigation menus and footers so product cards aren't cut off
-                    text = page.evaluate("""() => {
-                        document.querySelectorAll('nav, header, footer, script, style').forEach(el => el.remove());
-                        return document.body ? document.body.innerText : '';
-                    }""")[:8500]
-                    links = page.eval_on_selector_all(
-                        "a[href]",
-                        "els => els.map(e => e.innerText.trim().replace(/\\s+/g, ' ') + ' -> ' + e.href).filter(s => s.length > 18).slice(0, 25)"
-                    )
-                    if len(text.strip()) > 100:
-                        store_chunks.append(f"=== SEARCH '{kw}' ({page.url}) ===\n{text}\nLINKS:\n" + "\n".join(links))
-                        print(f"[OK] {store['name']} '{kw}': {len(text)} chars")
-                    else:
-                        print(f"[EMPTY] {store['name']} '{kw}'")
-                except Exception as e:
-                    print(f"[SKIP] {store['name']} '{kw}': {e}")
-            if store_chunks:
-                grouped_results.append((store, "\n\n".join(store_chunks)))
+                    page.goto(full_url, wait_until="commit", timeout=20000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(4500)
+                cards = page.evaluate("""() => {
+                    const selectors = [
+                        '.product', '.product-item', '.product-card', '.grid-product',
+                        '.card-wrapper', 'li.product', 'tr', '[data-product-id]'
+                    ];
+                    let results = [];
+                    for (const sel of selectors) {
+                        const els = document.querySelectorAll(sel);
+                        if (els.length >= 3) {
+                            els.forEach(el => {
+                                const txt = el.innerText.replace(/\\s+/g, ' ').trim();
+                                const a = el.querySelector('a[href]');
+                                const href = a ? a.href : '';
+                                if (txt.includes('\$') && txt.length > 15 && txt.length < 500) {
+                                    results.push(txt + ' | Link: ' + href);
+                                }
+                            });
+                            if (results.length >= 3) break;
+                        }
+                    }
+                    if (results.length === 0) {
+                        document.querySelectorAll('nav, header, footer, aside, .sidebar, .widget').forEach(e => e.remove());
+                        return document.body ? document.body.innerText.slice(0, 12000) : '';
+                    }
+                    return [...new Set(results)].join('\\n');
+                }""")
+                if cards and len(cards.strip()) > 80:
+                    print(f"[OK] {t['name']} ({full_url}): {len(cards)} chars")
+                    grouped_by_store.setdefault((t["name"], t["local"]), list()).append((full_url, cards))
+                else:
+                    print(f"[EMPTY] {t['name']} ({full_url})")
+            except Exception as e:
+                print(f"[SKIP] {t['name']} ({full_url}): {e}")
         browser.close()
-    return grouped_results
+    return grouped_by_store
 
-def analyze_store_with_gemini(store, combined_text):
+def analyze_with_gemini(store_name, local_label, default_url, raw_cards):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = f"""
-    You are a Canadian ammunition deal finder. Review all 4 keyword search results from {store['name']} and apply these strict filters:
+    You are a Canadian ammunition deal finder. Review these product listings from {store_name} and extract matches for these 10 criteria:
     {STRICT_CRITERIA}
     
-    If NO products match those 10 items, return an empty list: []
+    If NO products match, return: []
     
-    Otherwise, return ONLY a raw JSON list of lists, where each inner list has these exact 13 columns:
+    Otherwise, return ONLY a raw JSON list of lists with these exact 13 columns:
     [
       "Category (Hunting, Target, Rimfire, or Centerfire)",
       "Target Load (e.g. 'Federal 2-3/4 1oz #6 Steel', 'Federal 2-3/4 1-1/4oz #6 Steel', 'Federal 3 1oz #2 Steel', 'Federal 3 1-1/4oz #2 Steel', 'Federal 3 1oz #BB Steel', 'Federal 3 1-1/4oz #BB Steel', 'Cheapest 7.5 Target', 'Cheapest .22 LR', 'Cheapest .300 Win 180gr', 'Federal .300 Win 200gr')",
       "Product Name",
       "Pack Size ('Box' or 'Flat/Case')",
-      "Retailer Name (use '{store['name']}')",
-      "Pickup Zone (use '{store['local']}')",
+      "Retailer Name (extract actual store name if listed on Ammobin, otherwise '{store_name}')",
+      "Pickup Zone ('Local (<3h drive)' if retailer is in Ontario within ~3h of Bradford such as GTA, Newmarket, Barrie, Orillia, Oshawa, Ajax, Markham, Richmond Hill, Toronto, Orono, Cambridge, Kitchener/Waterloo, Guelph, Hamilton, Niagara, London, Peterborough, Kingston; otherwise '{local_label}')",
       "Price (\$ CAD)",
       "Cost Per Round (price divided by round count, e.g. \$0.42)",
       "In Stock ('Yes' or 'No')",
       "On Sale? ('Yes' if discounted/clearance, else 'No')",
       "Sale Start / End (exact dates if shown, else 'Not listed')",
       "Shipping & Handling Notes ('\$0 Local Pickup' if Local (<3h drive), or free shipping threshold/flat rate if listed, else 'Calc at checkout')",
-      "Link (exact product URL from LINKS if shown, otherwise '{store['base']}')"
+      "Link (exact product Link from the data if shown, otherwise '{default_url}')"
     ]
     Do not include markdown formatting like ```json.
     
-    {combined_text[:34000]}
+    PRODUCT LISTINGS:
+    {raw_cards[:32000]}
     """
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
@@ -129,16 +136,18 @@ def analyze_store_with_gemini(store, combined_text):
 
 if __name__ == "__main__":
     all_rows = list()
-    grouped = scrape_store_pages(STORES, KEYWORDS)
+    by_retailer = scrape_product_cards(TARGETS)
     
-    for store, combined_text in grouped:
+    for (store_name, local_label), url_chunks in by_retailer.items():
+        combined_text = "\n\n".join([f"SOURCE URL: {u}\n{c}" for u, c in url_chunks])
+        default_url = url_chunks[0][0]
         try:
-            deals = analyze_store_with_gemini(store, combined_text)
-            print(f" -> Matched {len(deals)} items at {store['name']}")
+            deals = analyze_with_gemini(store_name, local_label, default_url, combined_text)
+            print(f" -> Matched {len(deals)} items at {store_name}")
             all_rows.extend(deals)
         except Exception as e:
-            print(f" -> Gemini error on {store['name']}: {e}")
-        time.sleep(6)
+            print(f" -> Gemini error on {store_name}: {e}")
+        time.sleep(7)
             
     if all_rows:
         resp = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
@@ -146,4 +155,3 @@ if __name__ == "__main__":
     else:
         print("WARNING: 0 total rows matched across all sources.")
     print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
-    
