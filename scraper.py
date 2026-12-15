@@ -5,6 +5,8 @@ from google import genai
 import requests
 
 STORES = [
+    ("Bass Pro Shops (Vaughan)", "https://basspro.ca", "basspro"),
+    ("Cabela's (Barrie)", "https://cabelas.ca", "cabelas"),
     ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", "big"),
     ("Go Tenda (Richmond Hill)", "https://gotenda.com", "woo"),
     ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", "shopify"),
@@ -22,7 +24,7 @@ STORES = [
 TERMS = ["federal", "7.5", "22lr", "300+win"]
 
 GROUPS = """
-Match each product strictly to one of these 12 Group IDs (for G1-G8, MUST be STEEL shot—ignore lead Game Loads!):
+Match each product strictly to one of these 12 Group IDs (for G1-G8, MUST be STEEL shot—ignore lead Game Loads; for G10, MUST be strictly .22 LR—ignore .22 WMR/.22 Mag/.22 Short):
 G1: Federal 12ga 2-3/4" 7/8 oz #6 STEEL
 G2: Federal 12ga 2-3/4" 1 oz #6 STEEL
 G3: Federal 12ga 2-3/4" 1-1/4 oz #6 STEEL
@@ -31,10 +33,10 @@ G5: Federal 12ga 3" 1 oz #2 STEEL
 G6: Federal 12ga 3" 1-1/4 oz #2 STEEL
 G7: Federal 12ga 3" 1 oz #BB STEEL
 G8: Federal 12ga 3" 1-1/4 oz #BB STEEL
-G9: Cheapest 12ga 2-3/4" #7.5 Target Load (any brand/weight)
-G10: Cheapest .22 LR (any brand/weight/quantity)
-G11: Cheapest .300 Win Mag (any brand/grain)
-G12: Federal .300 Win Mag 200gr (any Federal line)
+G9: Cheapest 12ga 2-3/4" #7.5 Target Load (any brand, any shot weight)
+G10: Cheapest .22 LR ONLY (any brand, any grain weight, any round count—NO .22 WMR or .22 Short)
+G11: Cheapest .300 Win Mag (any brand, any grain weight)
+G12: Federal .300 Win Mag 200 grain (any Federal line)
 """
 
 def make_urls(base, kind):
@@ -44,6 +46,8 @@ def make_urls(base, kind):
         if kind == "woo": urls.append(base + "/" + q + "s=" + term + a + "post_type=product")
         elif kind == "big": urls.append(base + "/search.php" + q + "search_query=" + term)
         elif kind == "shopify2": urls.append(base + "/search" + q + "q=" + term)
+        elif kind == "basspro": urls.append(base + "/SearchDisplay" + q + "searchTerm=" + term)
+        elif kind == "cabelas": urls.append(base + "/search" + q + "q=" + term)
         else: urls.append(base + "/search" + q + "type=product" + a + "q=" + term)
     return urls
 
@@ -88,19 +92,17 @@ def parse_deals(name, default_url, text):
         f"Review listings from {name} and extract matches for:\n{GROUPS}\nIf none match return: []\n"
         "IMPORTANT RULE FOR SHOTGUN SHELLS (G1-G9): If a listing is a single box (25 rounds) instead of a flat (250 rounds), "
         "multiply the box price by 10 for the Price column and set Pack Size to 'Box x10 (250 rds)'. If it is already a flat/case (250 rds), keep the flat price and set Pack Size to 'Flat (250 rds)'.\n"
-        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 12 strings in this exact order:\n"
+        "Return ONLY a raw JSON list of lists where EVERY inner list has EXACTLY 10 strings in this exact order:\n"
         "Col 1: Group ID (MUST be G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, or G12)\n"
-        "Col 2: Spec / Weight / Grain (e.g. '1 oz', '1-1/8 oz', '36gr - 500 rds', '40gr - 50 rds', '180gr', '200gr')\n"
+        "Col 2: Spec / Weight / Grain ONLY (e.g. '7/8 oz', '1 oz', '1 1/4 oz', '1 1/8 oz', '36 gr', '40 gr', '180 gr', '200 gr')\n"
         "Col 3: Product Name\n"
-        "Col 4: Pack Size ('Flat (250 rds)', 'Box x10 (250 rds)', or round count for .22LR/.300 Win)\n"
+        "Col 4: Pack Size / Quantity (e.g. 'Flat (250 rds)', 'Box x10 (250 rds)', '50 rds', '100 rds', '500 rds', '20 rds')\n"
         f"Col 5: Retailer (MUST be '{name}')\n"
         "Col 6: Total Price ($ CAD numeric format like $149.99)\n"
         "Col 7: Cost Per Round (e.g. $0.60)\n"
         "Col 8: In Stock ('Yes' or 'No')\n"
         "Col 9: On Sale? ('Yes' or 'No')\n"
-        "Col 10: Sale Start / End (dates if shown, else 'Not listed')\n"
-        "Col 11: Shipping & Handling ('$0 Local Pickup')\n"
-        f"Col 12: Link (exact product Link from LINKS if shown, else '{default_url}')\n\n{text[:34000]}"
+        f"Col 10: Link (exact product Link from LINKS if shown, else '{default_url}')\n\n{text[:34000]}"
     )
     for attempt in range(2):
         try:
@@ -128,4 +130,3 @@ if __name__ == "__main__":
         r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Webhook: {r.status_code} - {r.text}")
     print(f"Sent {len(all_rows)} total items.")
-    
