@@ -6,22 +6,48 @@ from playwright.sync_api import sync_playwright
 from google import genai
 
 # --- CONFIGURATION ---
-SHOPIFY_STORES = [
-    {"name": "Solely Outdoors (Markham)", "base": "https://solelyoutdoors.com", "local": "Local (<3h drive)"},
-    {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "local": "Local (<3h drive)"},
-    {"name": "Gagnon Sports (Oshawa)", "base": "https://gagnonshootingcentre.com", "local": "Local (<3h drive)"},
-    {"name": "Easthill Outdoors (Orono)", "base": "https://easthilloutdoors.com", "local": "Local (<3h drive)"},
-    {"name": "Select Shooting Supplies (Cambridge)", "base": "https://selectshootingsupplies.com", "local": "Local (<3h drive)"},
-    {"name": "Reliable Gun (Vancouver)", "base": "https://reliablegun.com", "local": "Canada-Wide / Ship"},
-    {"name": "Wolverine Supplies (MB)", "base": "https://wolverinesupplies.com", "local": "Canada-Wide / Ship"}
-]
+# Direct store search URLs rendered via real headless Chrome (bypasses Cloudflare & 404s)
+STORE_SEARCHES = [
+    # Canada-wide price aggregator
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "url": "https://ammobin.ca"},
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "url": "https://ammobin.ca"},
+    {"name": "Ammobin Canada-Wide", "local": "Canada-Wide / Ship", "url": "https://ammobin.ca"},
 
-BROWSER_KEYWORDS = [
-    "Federal steel 12",
-    "12 gauge 7.5 target",
-    "22 LR",
-    "300 Win Mag 180",
-    "Federal 300 Win Mag 200"
+    # Solely Outdoors (Markham - ~45 min from Bradford)
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "url": "https://solelyoutdoors.com"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "url": "https://solelyoutdoors.com"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "url": "https://solelyoutdoors.com"},
+    {"name": "Solely Outdoors (Markham)", "local": "Local (<3h drive)", "url": "https://solelyoutdoors.com"},
+
+    # Go Tenda (Richmond Hill - ~35 min from Bradford)
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "url": "https://gotenda.com"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "url": "https://gotenda.com"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "url": "https://gotenda.com"},
+    {"name": "Go Tenda (Richmond Hill)", "local": "Local (<3h drive)", "url": "https://gotenda.com"},
+
+    # G4C Gunworks (Markham - ~45 min from Bradford)
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "url": "https://g4cgunstore.com"},
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "url": "https://g4cgunstore.com"},
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "url": "https://g4cgunstore.com"},
+    {"name": "G4C Gunworks (Markham)", "local": "Local (<3h drive)", "url": "https://g4cgunstore.com"},
+
+    # Firearms Outlet Canada (Ajax - ~1 hr 5 min from Bradford)
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "url": "https://firearmsoutletcanada.com"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "url": "https://firearmsoutletcanada.com"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "url": "https://firearmsoutletcanada.com"},
+    {"name": "Firearms Outlet Canada (Ajax)", "local": "Local (<3h drive)", "url": "https://firearmsoutletcanada.com"},
+
+    # Rangeview Sports (Newmarket - ~20 min from Bradford)
+    {"name": "Rangeview Sports (Newmarket)", "local": "Local (<3h drive)", "url": "https://rangeviewsports.ca"},
+    {"name": "Rangeview Sports (Newmarket)", "local": "Local (<3h drive)", "url": "https://rangeviewsports.ca"},
+    {"name": "Rangeview Sports (Newmarket)", "local": "Local (<3h drive)", "url": "https://rangeviewsports.ca"},
+    {"name": "Rangeview Sports (Newmarket)", "local": "Local (<3h drive)", "url": "https://rangeviewsports.ca"},
+
+    # Al Flaherty's (Toronto - ~55 min from Bradford)
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "url": "https://alflahertys.com"},
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "url": "https://alflahertys.com"},
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "url": "https://alflahertys.com"},
+    {"name": "Al Flaherty's (Toronto)", "local": "Local (<3h drive)", "url": "https://alflahertys.com"}
 ]
 
 STRICT_CRITERIA = """
@@ -39,47 +65,8 @@ ONLY extract products that strictly match one of these 10 requirements (ignore e
 """
 # ---------------------
 
-def fetch_shopify_ammo(store):
-    items_summary = list()
-    headers = {"User-Agent": "Mozilla/5.0"}
-    relevant_terms = ["12ga", "12 ga", "12-ga", "22lr", "22 lr", ".22", "300 win", ".300", "federal", "target", "steel", "7.5", "#2", "#6", "#bb"]
-    
-    for page in range(1, 6):
-        url = f"{store['base']}/products.json?limit=250&page={page}"
-        try:
-            resp = requests.get(url, headers=headers, timeout=20)
-            if resp.status_code != 200:
-                print(f"[Shopify] {store['name']} returned HTTP {resp.status_code}")
-                break
-            products = resp.json().get("products", list())
-            if not products:
-                break
-            for p in products:
-                title = p.get("title", "")
-                ptype = p.get("product_type", "")
-                tags = " ".join(p.get("tags", list()))
-                combined = f"{title} {ptype} {tags}".lower()
-                is_ammo = any(a in combined for a in ["ammo", "ammunition", "cartridge", "shotshell", "shell", "rimfire", "centerfire", "12ga", "12 ga", "22lr", "22 lr", "300 win"])
-                is_target_caliber = any(k in combined for k in relevant_terms)
-                if is_ammo and is_target_caliber:
-                    for v in p.get("variants", list()):
-                        v_title = v.get("title", "")
-                        price = v.get("price", "")
-                        compare = v.get("compare_at_price", "")
-                        avail = "Yes" if v.get("available") else "No"
-                        link = f"{store['base']}/products/{p.get('handle')}?variant={v.get('id')}"
-                        sale_info = f"ON SALE (Reg: \${compare})" if compare and float(compare) > float(price or 0) else "Regular price"
-                        items_summary.append(f"- {title} ({v_title}) | Price: \${price} | {sale_info} | In Stock: {avail} | Link: {link}")
-        except Exception as e:
-            print(f"[Shopify] {store['name']} error on page {page}: {e}")
-            break
-    print(f"[Shopify] {store['name']}: {len(items_summary)} candidate variants")
-    return "\n".join(items_summary)
-
-def fetch_browser_pages(keywords):
+def scrape_all_with_browser(targets):
     results = list()
-    base_af = "https://arsenalforce.ca"
-    path_af = "/products?searchText="
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
@@ -87,24 +74,26 @@ def fetch_browser_pages(keywords):
             viewport={"width": 1280, "height": 900}
         )
         page = context.new_page()
-        for kw in keywords:
-            q = urllib.parse.quote_plus(kw)
-            url = base_af + path_af + q + "&inStock=true"
+        for t in targets:
             try:
-                page.goto(url, wait_until="networkidle", timeout=35000)
-                page.wait_for_timeout(5000)
-                page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
-                page.wait_for_timeout(2000)
-                text = page.inner_text("body")[:26000]
-                print(f"[Browser] ArsenalForce '{kw}': fetched {len(text)} chars")
-                results.append((f"ArsenalForce ({kw})", url, text))
+                page.goto(t["url"], wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(3500)
+                # Extract visible text AND product anchor URLs
+                text = page.inner_text("body")[:20000]
+                links = page.eval_on_selector_all(
+                    "a[href]",
+                    "els => els.map(e => e.innerText.trim() + ' -> ' + e.href).filter(s => s.length > 15).slice(0, 60)"
+                )
+                combined = f"PAGE TEXT:\n{text}\n\nLINKS:\n" + "\n".join(links)[:6000]
+                print(f"[OK] {t['name']} ({t['url']}): {len(text)} chars")
+                results.append((t["name"], t["local"], t["url"], combined))
             except Exception as e:
-                print(f"[Browser] ArsenalForce '{kw}' error: {e}")
+                print(f"[SKIP] {t['name']} ({t['url']}): {e}")
         browser.close()
     return results
 
 def analyze_with_gemini(source_name, local_label, default_url, raw_text):
-    if not raw_text.strip():
+    if len(raw_text.strip()) < 200:
         return list()
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = f"""
@@ -119,7 +108,7 @@ def analyze_with_gemini(source_name, local_label, default_url, raw_text):
       "Target Load (e.g. 'Federal 2-3/4 1oz #6 Steel', 'Federal 2-3/4 1-1/4oz #6 Steel', 'Federal 3 1oz #2 Steel', 'Federal 3 1-1/4oz #2 Steel', 'Federal 3 1oz #BB Steel', 'Federal 3 1-1/4oz #BB Steel', 'Cheapest 7.5 Target', 'Cheapest .22 LR', 'Cheapest .300 Win 180gr', 'Federal .300 Win 200gr')",
       "Product Name",
       "Pack Size ('Box' or 'Flat/Case')",
-      "Retailer Name (extract the actual Canadian store name if listed on ArsenalForce, otherwise use '{source_name}')",
+      "Retailer Name (extract actual Canadian store name if listed on Ammobin, otherwise use '{source_name}')",
       "Pickup Zone ('Local (<3h drive)' if retailer is in Ontario within ~3h of Bradford such as GTA, Newmarket, Barrie, Orillia, Oshawa, Ajax, Markham, Richmond Hill, Toronto, Orono, Cambridge, Kitchener/Waterloo, Guelph, Hamilton, Niagara, London, Peterborough, Kingston; otherwise '{local_label}')",
       "Price (\$ CAD)",
       "Cost Per Round (price divided by round count, e.g. \$0.42)",
@@ -127,11 +116,10 @@ def analyze_with_gemini(source_name, local_label, default_url, raw_text):
       "On Sale? ('Yes' if discounted/clearance, else 'No')",
       "Sale Start / End (exact dates if shown, else 'Not listed')",
       "Shipping & Handling Notes ('\$0 Local Pickup' if Local (<3h drive), or free shipping threshold/flat rate if listed, else 'Calc at checkout')",
-      "Link (exact product Link from the data if shown, otherwise '{default_url}')"
+      "Link (exact product URL from LINKS if shown, otherwise '{default_url}')"
     ]
     Do not include markdown formatting like ```json.
     
-    DATA:
     {raw_text[:28000]}
     """
     response = client.models.generate_content(
@@ -143,24 +131,16 @@ def analyze_with_gemini(source_name, local_label, default_url, raw_text):
 
 if __name__ == "__main__":
     all_rows = list()
+    scraped = scrape_all_with_browser(STORE_SEARCHES)
     
-    for store in SHOPIFY_STORES:
-        catalog_text = fetch_shopify_ammo(store)
-        if catalog_text:
-            try:
-                deals = analyze_with_gemini(store["name"], store["local"], store["base"], catalog_text)
-                print(f" -> Matched {len(deals)} items at {store['name']}")
-                all_rows.extend(deals)
-            except Exception as e:
-                print(f" -> Gemini error on {store['name']}: {e}")
-            
-    for source, url, page_text in fetch_browser_pages(BROWSER_KEYWORDS):
+    for source_name, local_label, url, page_data in scraped:
         try:
-            deals = analyze_with_gemini(source, "Canada-Wide / Ship", url, page_text)
-            print(f" -> Matched {len(deals)} items from {source}")
-            all_rows.extend(deals)
+            deals = analyze_with_gemini(source_name, local_label, url, page_data)
+            if deals:
+                print(f" -> Matched {len(deals)} items from {source_name}")
+                all_rows.extend(deals)
         except Exception as e:
-            print(f" -> Gemini error on {source}: {e}")
+            print(f" -> Gemini error on {source_name}: {e}")
             
     if all_rows:
         resp = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
