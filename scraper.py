@@ -2,12 +2,11 @@ import os
 import json
 import urllib.parse
 import requests
-from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 from google import genai
 
 # --- CONFIGURATION ---
-# 1. Ontario Shopify Stores (pulls entire live ammo catalog directly—never blocked)
+# 1. Ontario & Canadian Shopify Stores (pulls full live product catalog directly—never blocked)
 SHOPIFY_STORES = [
     {"name": "Solely Outdoors (Markham)", "base": "https://solelyoutdoors.com", "local": "Local (<3h drive)"},
     {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "local": "Local (<3h drive)"},
@@ -18,13 +17,13 @@ SHOPIFY_STORES = [
     {"name": "Wolverine Supplies (MB)", "base": "https://wolverinesupplies.com", "local": "Canada-Wide / Ship"}
 ]
 
-# 2. Canada-Wide Aggregator Queries (runs in real headless Chrome to bypass Cloudflare)
-AGGREGATOR_QUERIES = [
-    "https://arsenalforce.ca",
-    "https://arsenalforce.ca",
-    "https://arsenalforce.ca",
-    "https://arsenalforce.ca",
-    "https://arsenalforce.ca"
+# 2. Canada-Wide Aggregator Search Terms (types directly into ArsenalForce.ca via headless Chrome)
+AGGREGATOR_KEYWORDS = [
+    "Federal steel 12",
+    "12 gauge 7.5 target",
+    "22 LR",
+    "300 Win Mag 180",
+    "Federal 300 Win Mag 200"
 ]
 
 STRICT_CRITERIA = """
@@ -45,11 +44,11 @@ ONLY extract products that strictly match one of these 10 requirements (ignore e
 def fetch_shopify_ammo(store):
     items_summary = list()
     headers = {"User-Agent": "Mozilla/5.0"}
-    # Check up to 3 pages of products (750 items)
-    for page in range(1, 4):
+    for page in range(1, 5):
         url = f"{store['base']}/products.json?limit=250&page={page}"
         resp = requests.get(url, headers=headers, timeout=20)
         if resp.status_code != 200:
+            print(f"{store['name']} HTTP {resp.status_code}")
             break
         products = resp.json().get("products", list())
         if not products:
@@ -59,7 +58,7 @@ def fetch_shopify_ammo(store):
             ptype = p.get("product_type", "")
             tags = " ".join(p.get("tags", list()))
             combined = f"{title} {ptype} {tags}".lower()
-            if any(k in combined for k in ["ammo", "ammunition", "12ga", "12 ga", "22lr", "22 lr", "300 win", "shotgun", "rimfire", "centerfire", "steel"]):
+            if any(k in combined for k in ["ammo", "ammunition", "12ga", "12 ga", "22lr", "22 lr", "300 win", "shotgun", "rimfire", "centerfire", "steel", "target"]):
                 for v in p.get("variants", list()):
                     v_title = v.get("title", "")
                     price = v.get("price", "")
@@ -68,21 +67,25 @@ def fetch_shopify_ammo(store):
                     link = f"{store['base']}/products/{p.get('handle')}?variant={v.get('id')}"
                     sale_info = f"ON SALE (Reg: \${compare})" if compare and float(compare) > float(price or 0) else "Regular price"
                     items_summary.append(f"- {title} ({v_title}) | Price: \${price} | {sale_info} | In Stock: {avail} | Link: {link}")
+    print(f"{store['name']}: pulled {len(items_summary)} raw ammo variants")
     return "\n".join(items_summary)
 
-def fetch_with_browser(urls):
+def fetch_arsenalforce_searches(keywords):
     results = list()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-        for url in urls:
+        for kw in keywords:
+            q = urllib.parse.quote_plus(kw)
+            url = f"https://arsenalforce.ca{q}&inStock=true"
             try:
-                page.goto(url, wait_until="networkidle", timeout=30000)
-                page.wait_for_timeout(3000)
-                text = page.inner_text("body")[:22000]
-                results.append((url, text))
+                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
+                text = page.inner_text("body")[:25000]
+                print(f"ArsenalForce '{kw}': fetched {len(text)} chars")
+                results.append((kw, url, text))
             except Exception as e:
-                print(f"Browser error on {url}: {e}")
+                print(f"Browser error on ArsenalForce '{kw}': {e}")
         browser.close()
     return results
 
@@ -133,22 +136,21 @@ if __name__ == "__main__":
             catalog_text = fetch_shopify_ammo(store)
             if catalog_text:
                 deals = analyze_with_gemini(store["name"], store["local"], store["base"], catalog_text)
-                print(f"Found {len(deals)} matching items at {store['name']}")
+                print(f"Matched {len(deals)} items at {store['name']}")
                 all_rows.extend(deals)
         except Exception as e:
             print(f"Error on {store['name']}: {e}")
             
     # 2. Scan Canada-Wide Aggregator (ArsenalForce) via Headless Chrome
-    for url, page_text in fetch_with_browser(AGGREGATOR_QUERIES):
+    for kw, url, page_text in fetch_arsenalforce_searches(AGGREGATOR_KEYWORDS):
         try:
             deals = analyze_with_gemini("ArsenalForce Canada-Wide", "Canada-Wide / Ship", url, page_text)
-            print(f"Found {len(deals)} matching items from {url}")
+            print(f"Matched {len(deals)} items from ArsenalForce '{kw}'")
             all_rows.extend(deals)
         except Exception as e:
-            print(f"Error analyzing {url}: {e}")
+            print(f"Error analyzing ArsenalForce '{kw}': {e}")
             
     if all_rows:
         resp = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Google Sheet response: {resp.status_code} - {resp.text}")
     print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
-    
