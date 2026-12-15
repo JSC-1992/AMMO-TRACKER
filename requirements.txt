@@ -1,4 +1,4 @@
 google-genai
-gspread
 requests
 beautifulsoup4
+playwright
