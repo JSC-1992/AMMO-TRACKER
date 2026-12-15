@@ -6,29 +6,35 @@ from bs4 import BeautifulSoup
 from google import genai
 
 # --- CONFIGURATION ---
-# Just list the main homepages—the script automatically runs keyword searches on each site
 STORES = [
-    {"name": "ArsenalForce (Canada-Wide)", "base": "https://arsenalforce.ca", "type": "af", "local": "Canada-Wide / Ship"},
+    # Local Ontario Shops within ~3 Hours of Bradford (for \$0 local pickup)
+    {"name": "Rangeview Sports (Newmarket)", "base": "https://rangeviewsports.ca", "type": "bigcommerce", "local": "Local (<3h drive)"},
     {"name": "Go Tenda (Richmond Hill)", "base": "https://gotenda.com", "type": "woo", "local": "Local (<3h drive)"},
     {"name": "G4C Gunworks (Markham)", "base": "https://g4cgunstore.com", "type": "woo", "local": "Local (<3h drive)"},
-    {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "type": "shopify", "local": "Local (<3h drive)"},
     {"name": "Solely Outdoors (Markham)", "base": "https://solelyoutdoors.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Select Shooting Supplies (Cambridge)", "base": "https://selectshootingsupplies.com", "type": "shopify", "local": "Local (<3h drive)"},
+    {"name": "Al Flaherty's (Toronto)", "base": "https://alflahertys.com", "type": "bigcommerce", "local": "Local (<3h drive)"},
+    {"name": "Firearms Outlet Canada (Ajax)", "base": "https://firearmsoutletcanada.com", "type": "shopify", "local": "Local (<3h drive)"},
+    {"name": "Gagnon Sports (Oshawa)", "base": "https://gagnonshootingcentre.com", "type": "shopify", "local": "Local (<3h drive)"},
     {"name": "Easthill Outdoors (Orono)", "base": "https://easthilloutdoors.com", "type": "shopify", "local": "Local (<3h drive)"},
-    {"name": "Bullseye North (London)", "base": "https://bullseyenorth.com", "type": "woo", "local": "Local (<3h drive)"}
+    {"name": "Select Shooting Supplies (Cambridge)", "base": "https://selectshootingsupplies.com", "type": "shopify", "local": "Local (<3h drive)"},
+    {"name": "Bullseye North (London)", "base": "https://bullseyenorth.com", "type": "woo", "local": "Local (<3h drive)"},
+    
+    # Other Canadian Retailers (Ship)
+    {"name": "Reliable Gun (Vancouver)", "base": "https://reliablegun.com", "type": "shopify", "local": "Canada-Wide / Ship"},
+    {"name": "Wolverine Supplies (MB)", "base": "https://wolverinesupplies.com", "type": "shopify", "local": "Canada-Wide / Ship"},
+    {"name": "Prophet River (AB)", "base": "https://prophetriver.com", "type": "bigcommerce", "local": "Canada-Wide / Ship"}
 ]
 
-# Keywords the script will automatically type into each store's search bar
+# Broader search terms so store search bars don't miss "12 Gauge" vs "12ga"
 KEYWORDS = [
-    "Federal 12ga steel",
-    "12ga 7.5 target",
-    "22 LR",
-    "300 Win Mag 180",
-    "Federal 300 Win Mag 200"
+    "Federal steel",
+    "target load",
+    "22lr",
+    "300 win mag"
 ]
 
 STRICT_CRITERIA = """
-ONLY extract products that strictly match one of these 7 requirements (ignore everything else):
+ONLY extract products that strictly match one of these 10 requirements (ignore everything else):
 1. Hunting load: Federal 12ga 2-3/4" 1 oz #6 Steel (include both single boxes and flats/cases)
 2. Hunting load: Federal 12ga 2-3/4" 1-1/4 oz #6 Steel (include both single boxes and flats/cases)
 3. Hunting load: Federal 12ga 3" 1 oz #2 Steel (include both single boxes and flats/cases)
@@ -44,10 +50,10 @@ ONLY extract products that strictly match one of these 7 requirements (ignore ev
 
 def build_search_url(store, keyword):
     q = urllib.parse.quote_plus(keyword)
-    if store["type"] == "af":
-        return f"{store['base']}/products?searchText={q}&inStock=true"
-    elif store["type"] == "woo":
+    if store["type"] == "woo":
         return f"{store['base']}/?s={q}&post_type=product"
+    elif store["type"] == "bigcommerce":
+        return f"{store['base']}/search.php?search_query={q}"
     else:
         return f"{store['base']}/search?type=product&q={q}"
 
@@ -59,7 +65,7 @@ def get_page_data(url, base_url):
     soup = BeautifulSoup(response.text, "html.parser")
     
     # Grab product links along with visible text so Gemini can return direct product URLs
-    links = []
+    links = list()
     for a in soup.find_all("a", href=True):
         txt = a.get_text(strip=True)
         if len(txt) > 10:
@@ -76,16 +82,16 @@ def extract_deals_with_gemini(store, search_url, page_data):
     You are a Canadian ammunition deal finder. Review these search results from {store['name']} ({search_url}) and apply these strict filters:
     {STRICT_CRITERIA}
     
-    If NO products on the page match those 7 items, return an empty list: []
+    If NO products on the page match those 10 items, return an empty list: []
     
     Otherwise, return ONLY a raw JSON list of lists, where each inner list has these exact 13 columns:
     [
       "Category (Hunting, Target, Rimfire, or Centerfire)",
-      "Target Load (e.g. 'Federal 2-3/4 #6 Steel', 'Federal 3 #2 Steel', 'Federal 3 #BB Steel', 'Cheapest 7.5 Target', 'Cheapest .22 LR', 'Cheapest .300 Win 180gr', 'Federal .300 Win 200gr')",
+      "Target Load (e.g. 'Federal 2-3/4 1oz #6 Steel', 'Federal 2-3/4 1-1/4oz #6 Steel', 'Federal 3 1oz #2 Steel', 'Federal 3 1-1/4oz #2 Steel', 'Federal 3 1oz #BB Steel', 'Federal 3 1-1/4oz #BB Steel', 'Cheapest 7.5 Target', 'Cheapest .22 LR', 'Cheapest .300 Win 180gr', 'Federal .300 Win 200gr')",
       "Product Name",
       "Pack Size ('Box' or 'Flat/Case')",
-      "Retailer Name (use '{store['name']}' unless ArsenalForce lists a specific store name)",
-      "Pickup Zone (use '{store['local']}' unless a distant out-of-province store is listed)",
+      "Retailer Name (use '{store['name']}')",
+      "Pickup Zone (use '{store['local']}')",
       "Price (\$ CAD)",
       "Cost Per Round (price divided by round count, e.g. \$0.42)",
       "In Stock ('Yes', 'No', or 'Check Site')",
@@ -117,9 +123,10 @@ if __name__ == "__main__":
                     print(f"Found {len(deals)} items at {store['name']} for '{kw}'")
                     all_rows.extend(deals)
             except Exception as e:
-                print(f"Error searching {store['name']} for '{kw}': {e}")
+                print(f"Error scraping {store['name']} for '{kw}': {e}")
     
     if all_rows:
         resp = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=all_rows)
         print(f"Google Sheet response: {resp.status_code} - {resp.text}")
     print(f"Sent {len(all_rows)} total matching items to Google Sheet.")
+    
