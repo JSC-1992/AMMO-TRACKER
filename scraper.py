@@ -1,4 +1,4 @@
-# --- PART 1 ---
+# === SCRAPER.PY PART 1 ===
 import os
 import json
 import time
@@ -95,7 +95,7 @@ def fetch_woo_api(base):
         except Exception:
             pass
     return "\n".join(chunks)
-    # --- PART 2 ---
+# === SCRAPER.PY PART 2 ===
 def make_urls(base, kind):
     urls = []
     for term in TERMS:
@@ -170,7 +170,6 @@ def fetch_store_data(name, base, kind):
     print(f"[Stealth Browser] {name}: {len(joined)} chars")
     return joined
 
-# --- REPLACE extract_store_items AND build_final_sheet_rows ---
 def call_gemini_json(prompt):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-pro"]
@@ -231,3 +230,25 @@ def build_final_sheet_rows(all_items):
     )
     return call_gemini_json(prompt)
 
+def main():
+    raw_pool = []
+    for name, base, kind in STORES:
+        txt = fetch_store_data(name, base, kind)
+        if txt:
+            deals = extract_store_items(name, base, txt)
+            print(f"Matched {len(deals)} candidate items at {name}")
+            if deals:
+                raw_pool.extend(deals)
+        time.sleep(4)
+
+    print(f"Total candidate items pooled: {len(raw_pool)}")
+    final_rows = build_final_sheet_rows(raw_pool)
+    if final_rows:
+        r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_rows)
+        print(f"Webhook: {r.status_code} - {r.text}")
+        print(f"Sent {len(final_rows)} total rows.")
+    else:
+        print("No final rows generated to send.")
+
+if __name__ == "__main__":
+    main()
