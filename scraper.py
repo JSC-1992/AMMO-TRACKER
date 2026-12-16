@@ -7,31 +7,13 @@ from playwright.sync_api import sync_playwright
 from playwright_stealth import Stealth
 from google import genai
 
-STORES = [
-    ("Tenda Canada (Richmond Hill)", "https://gotenda.com", "woo"),
-    ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", "shopify"),
-    ("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", "shopify"),
-    ("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com", "shopify"),
-    ("Bullseye North (London)", "https://bullseyenorth.com", "shopify"),
-    ("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca", "shopify"),
-    ("Target Sports Canada (Gormley)", "https://targetsportscanada.com", "shopify"),
-    ("CANFIREARM (Aurora)", "https://canfirearm.com", "shopify"),
-    ("Gagnon Sports (Oshawa)", "https://gagnonsports.com", "shopify"),
-    ("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", "shopify"),
-    ("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com", "shopify"),
-    ("Goble's Firearms (London)", "https://gobles.ca", "shopify"),
-    ("Shooter's Choice (Waterloo)", "https://shooterschoice.com", "woo"),
-    ("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", "woo"),
-    ("GUNS N AMMO (Barrie)", "https://gunsnammo.ca", "woo"),
-    ("G&C Gunworks (Markham)", "https://g4cgunstore.com", "woo"),
-    ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", "big"),
-    ("Al Flaherty's (Toronto)", "https://alflahertys.com", "big"),
-    ("Ellwood Epps (Orillia)", "https://ellwoodepps.com", "html"),
-    ("Bass Pro / Cabela's (Vaughan/Barrie)", "https://cabelas.ca", "cabelas"),
-    ("Ontario Aggregator (Bass Pro/Cabela's/G4C/Epps/Rangeview)", "https://arsenalforce.ca", "arsenal"),
-]
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/html, */*",
+    "Accept-Language": "en-CA,en;q=0.9",
+}
 
-TERMS = ["federal steel", "speed shok", "7.5", "target", "22 lr", "300 win"]
+TERMS = ["federal", "speed shok", "7.5", "target", "22 lr", "300 win"]
 
 GROUPS = (
     "G1: 12 GAUGE HUNTING LOAD - 2 3/4\" STEEL | Federal 2 3/4\" 7/8 oz #6 Steel - STRICTLY Federal 12ga 2-3/4\" 7/8 oz #6 Steel ONLY\n"
@@ -48,46 +30,52 @@ GROUPS = (
     "G12: CHEAPEST CENTERFIRE (200 GRAIN SPECIFIC) | .300 Win Mag (200 gr Specific) - ANY brand, strictly 200 grain\n"
 )
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/html, */*",
-    "Accept-Language": "en-CA,en;q=0.9",
-}
-
 def clean_json_text(text):
     fence = chr(96) * 3
     return text.strip().removeprefix(fence + "json").removeprefix(fence).removesuffix(fence).strip()
 
-def fetch_shopify_json(base):
-    chunks = []
-    for term in TERMS:
-        url = f"{base}/search/suggest.json?q={requests.utils.quote(term)}&resources[type]=product&resources[limit]=25"
+def scrape_shopify_store(name, base, collection_slug="ammunition"):
+    lines = []
+    for slug in [collection_slug, "ammo", "shotgun-ammunition", "rimfire-ammunition", "rifle-ammunition"]:
         try:
-            r = requests.get(url, headers=HEADERS, timeout=15)
+            r = requests.get(f"{base}/collections/{slug}/products.json?limit=250", headers=HEADERS, timeout=15)
             if r.status_code == 200:
-                products = r.json().get("resources", {}).get("results", {}).get("products", [])
-                lines = []
-                for p in products:
-                    if not p.get("available", True):
-                        continue
+                for p in r.json().get("products", []):
                     title = p.get("title", "")
-                    price = p.get("price", "")
-                    link = base + p.get("url", "")
-                    lines.append(f"{title} | ${price} | In Stock | {link}")
-                if lines:
-                    chunks.append(f"=== {url} ===\n" + "\n".join(lines))
+                    handle = p.get("handle", "")
+                    for v in p.get("variants", []):
+                        if v.get("available", True):
+                            vtitle = v.get("title", "")
+                            price = v.get("price", "")
+                            full_t = f"{title} ({vtitle})" if vtitle and vtitle != "Default Title" else title
+                            lines.append(f"{full_t} | ${price} | In Stock | {base}/products/{handle}")
         except Exception:
             pass
-    return "\n".join(chunks)
 
-def fetch_woo_api(base):
-    chunks = []
+    if len(lines) < 10:
+        for term in TERMS:
+            try:
+                url = f"{base}/search/suggest.json?q={requests.utils.quote(term)}&resources[type]=product&resources[limit]=25"
+                r = requests.get(url, headers=HEADERS, timeout=15)
+                if r.status_code == 200:
+                    for p in r.json().get("resources", {}).get("results", {}).get("products", []):
+                        if p.get("available", True):
+                            lines.append(f"{p.get('title','')} | ${p.get('price','')} | In Stock | {base}{p.get('url','')}")
+            except Exception:
+                pass
+
+    unique_lines = list(dict.fromkeys(lines))
+    out = "\n".join(unique_lines)
+    print(f"[Custom Shopify] {name}: {len(out)} chars ({len(unique_lines)} items)")
+    return out
+# === SCRAPER.PY PART 2 ===
+def scrape_woo_store(name, base):
+    lines = []
     for term in TERMS:
-        url = f"{base}/wp-json/wc/store/v1/products?search={requests.utils.quote(term)}&per_page=25"
         try:
+            url = f"{base}/wp-json/wc/store/v1/products?search={requests.utils.quote(term)}&per_page=50"
             r = requests.get(url, headers=HEADERS, timeout=15)
             if r.status_code == 200 and isinstance(r.json(), list):
-                lines = []
                 for p in r.json():
                     if not p.get("is_in_stock", True):
                         continue
@@ -95,45 +83,15 @@ def fetch_woo_api(base):
                     raw_p = p.get("prices", {}).get("price", "0")
                     minor = int(p.get("prices", {}).get("currency_minor_unit", 2))
                     price = f"{int(raw_p) / (10 ** minor):.2f}" if str(raw_p).isdigit() else raw_p
-                    link = p.get("permalink", base)
-                    lines.append(f"{title} | ${price} | In Stock | {link}")
-                if lines:
-                    chunks.append(f"=== {url} ===\n" + "\n".join(lines))
+                    lines.append(f"{title} | ${price} | In Stock | {p.get('permalink', base)}")
         except Exception:
             pass
-    return "\n".join(chunks)
-# === SCRAPER.PY PART 2 ===
-def make_urls(base, kind):
-    urls = []
-    for term in TERMS:
-        q = requests.utils.quote(term)
-        if kind == "woo":
-            urls.append(f"{base}/?s={q}&post_type=product")
-        elif kind == "big":
-            urls.append(f"{base}/search.php?search_query={q}")
-        elif kind == "cabelas":
-            urls.append(f"{base}/search?q={q}")
-        elif kind == "arsenal":
-            urls.append(f"{base}/products?searchText={q}&inStock=true&province=ON")
-        elif kind == "html":
-            urls.append(f"{base}/catalogsearch/result/?q={q}")
-        else:
-            urls.append(f"{base}/search?q={q}&type=product")
-    return urls
+    unique_lines = list(dict.fromkeys(lines))
+    out = "\n".join(unique_lines)
+    print(f"[Custom WooAPI] {name}: {len(out)} chars ({len(unique_lines)} items)")
+    return out
 
-def fetch_store_data(name, base, kind):
-    if kind in ("shopify", "shopify2"):
-        json_data = fetch_shopify_json(base)
-        if len(json_data) > 150:
-            print(f"[Shopify JSON] {name}: {len(json_data)} chars")
-            return json_data
-
-    if kind == "woo":
-        woo_data = fetch_woo_api(base)
-        if len(woo_data) > 150:
-            print(f"[Woo API] {name}: {len(woo_data)} chars")
-            return woo_data
-
+def scrape_custom_urls(name, urls):
     chunks = []
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -148,37 +106,59 @@ def fetch_store_data(name, base, kind):
         )
         page = context.new_page()
         Stealth().apply_stealth_sync(page)
-
-        for url in make_urls(base, kind):
+        for url in urls:
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_timeout(4500)
                 page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
                 page.wait_for_timeout(1500)
-                js_code = (
+                data = page.evaluate(
                     "() => {"
                     "document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());"
-                    "const main = document.querySelector('main, #main-content, #primary, .products, .productGrid');"
-                    "const root = main && main.innerText.length > 300 ? main : document.body;"
                     "let links = [];"
-                    "(root || document).querySelectorAll('a[href]').forEach(a => {"
+                    "document.querySelectorAll('a[href]').forEach(a => {"
                     "const t = a.innerText.replace(/\\s+/g, ' ').trim();"
-                    "if (t.length > 12 && a.href.includes('http')) links.push(t + ' | ' + a.href);"
+                    "if (t.length > 10 && a.href.includes('http')) links.push(t + ' | ' + a.href);"
                     "});"
-                    "return root.innerText.slice(0, 8000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 35).join('\\n');"
+                    "return document.body.innerText.slice(0, 9000) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 40).join('\\n');"
                     "}"
                 )
-                data = page.evaluate(js_code)
                 if data and "$" in data:
                     chunks.append(f"=== {url} ===\n{data}")
             except Exception:
                 pass
         browser.close()
-
     joined = "\n".join(chunks)
-    print(f"[Stealth Browser] {name}: {len(joined)} chars")
+    print(f"[Custom URL Browser] {name}: {len(joined)} chars")
     return joined
 
+def get_all_store_sources():
+    return [
+        ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", lambda: scrape_shopify_store("Solely Outdoors (Markham)", "https://solelyoutdoors.com")),
+        ("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", lambda: scrape_shopify_store("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com")),
+        ("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com", lambda: scrape_shopify_store("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com")),
+        ("Bullseye North (London)", "https://bullseyenorth.com", lambda: scrape_shopify_store("Bullseye North (London)", "https://bullseyenorth.com")),
+        ("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca", lambda: scrape_shopify_store("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca")),
+        ("Target Sports Canada (Gormley)", "https://targetsportscanada.com", lambda: scrape_shopify_store("Target Sports Canada (Gormley)", "https://targetsportscanada.com")),
+        ("CANFIREARM (Aurora)", "https://canfirearm.com", lambda: scrape_shopify_store("CANFIREARM (Aurora)", "https://canfirearm.com")),
+        ("Gagnon Sports (Oshawa)", "https://gagnonsports.com", lambda: scrape_shopify_store("Gagnon Sports (Oshawa)", "https://gagnonsports.com")),
+        ("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", lambda: scrape_shopify_store("Easthill Outdoors (Orono)", "https://easthilloutdoors.com")),
+        ("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com", lambda: scrape_shopify_store("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com")),
+        ("Goble's Firearms (London)", "https://gobles.ca", lambda: scrape_shopify_store("Goble's Firearms (London)", "https://gobles.ca")),
+        ("Tenda Canada (Richmond Hill)", "https://gotenda.com", lambda: scrape_woo_store("Tenda Canada (Richmond Hill)", "https://gotenda.com")),
+        ("Shooter's Choice (Waterloo)", "https://shooterschoice.com", lambda: scrape_woo_store("Shooter's Choice (Waterloo)", "https://shooterschoice.com")),
+        ("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", lambda: scrape_woo_store("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com")),
+        ("G&C Gunworks (Markham)", "https://g4cgunstore.com", lambda: scrape_custom_urls("G&C Gunworks (Markham)", ["https://g4cgunstore.com", "https://g4cgunstore.com", "https://g4cgunstore.com"])),
+        ("GUNS N AMMO (Barrie)", "https://gunsnammo.ca", lambda: scrape_custom_urls("GUNS N AMMO (Barrie)", ["https://gunsnammo.ca"])),
+        ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", lambda: scrape_custom_urls("Rangeview Sports (Newmarket)", ["https://rangeviewsports.ca", "https://rangeviewsports.ca", "https://rangeviewsports.ca"])),
+        ("Al Flaherty's (Toronto)", "https://alflahertys.com", lambda: scrape_custom_urls("Al Flaherty's (Toronto)", ["https://alflahertys.com", "https://alflahertys.com", "https://alflahertys.com"])),
+        ("Ellwood Epps (Orillia)", "https://ellwoodepps.com", lambda: scrape_custom_urls("Ellwood Epps (Orillia)", ["https://ellwoodepps.com", "https://ellwoodepps.com", "https://ellwoodepps.com"])),
+        ("Cabela's / Bass Pro (Barrie/Vaughan)", "https://cabelas.ca", lambda: scrape_custom_urls("Cabela's / Bass Pro (Barrie/Vaughan)", ["https://cabelas.ca", "https://cabelas.ca", "https://cabelas.ca"])),
+        ("Canadian Tire Ontario Pro Shops", "https://canadiantire.ca", lambda: scrape_custom_urls("Canadian Tire Ontario Pro Shops", ["https://canadiantire.ca", "https://canadiantire.ca", "https://canadiantire.ca"])),
+        ("Princess Auto Ontario", "https://princessauto.com", lambda: scrape_custom_urls("Princess Auto Ontario", ["https://princessauto.com"])),
+    ]
+
+# === SCRAPER.PY PART 3 ===
 def call_gemini_json(prompt, prefer_pro=False):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     models_to_try = (
@@ -211,8 +191,7 @@ def extract_store_items(name, default_url, text):
         "3. G9 (12ga 2 3/4\" #7.5 Target Load): ANY brand. Must be 12ga 2-3/4\" #7.5 target/birdshot. Extract exact shot weight (e.g. 1 oz, 1 1/8 oz) and exact pack quantity (e.g. 25 rds, 250 rds).\n"
         "4. G10 (.22 LR): ANY brand. Strictly .22 LR (ignore .22 WMR/.22 Mag). Extract exact grain weight (e.g. 36 gr, 40 gr) and exact pack quantity (e.g. 50 rds, 325 rds, 500 rds, 525 rds).\n"
         "5. G11-G12 (.300 Win Mag): ANY brand. Extract exact grain weight (e.g. 150 gr, 180 gr, 200 gr) and exact pack quantity (e.g. 20 rds).\n"
-        "6. If scraping the Ontario Aggregator, use the actual Ontario store name listed on each item (e.g. Cabela's, Bass Pro, G4C, Ellwood Epps, Rangeview) as Retailer.\n"
-        "7. Return a JSON list of lists, where each inner list has 10 strings:\n"
+        "6. Return a JSON list of lists, where each inner list has 10 strings:\n"
         f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size (exact round count), '{name}', Total Price (e.g. $49.99), Cost Per Round (e.g. $0.10), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
         "If none match, return []\n\n"
         f"DATA:\n{text[:34000]}"
@@ -254,15 +233,15 @@ def build_final_sheet_rows(all_items):
     return call_gemini_json(prompt, prefer_pro=True)
 
 def main():
-    raw_pool = []
-    for name, base, kind in STORES:
-        txt = fetch_store_data(name, base, kind)
+    raw_pool = list()
+    for name, base, fetch_fn in get_all_store_sources():
+        txt = fetch_fn()
         if txt:
             deals = extract_store_items(name, base, txt)
             print(f"Matched {len(deals)} candidate items at {name}")
             if deals:
                 raw_pool.extend(deals)
-        time.sleep(3)
+        time.sleep(2)
 
     print(f"Total candidate items pooled: {len(raw_pool)}")
     final_rows = build_final_sheet_rows(raw_pool)
@@ -275,3 +254,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
