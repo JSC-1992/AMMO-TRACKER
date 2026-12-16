@@ -2,18 +2,18 @@
 import os
 import json
 import time
+import xml.etree.ElementTree as ET
 import requests
 from playwright.sync_api import sync_playwright
-from playwright_stealth import Stealth
 from google import genai
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/html, */*",
+    "Accept": "application/json, text/html, application/xml, */*",
     "Accept-Language": "en-CA,en;q=0.9",
 }
 
-TERMS = ["federal", "speed shok", "7.5", "target", "22lr", "300 win"]
+TERMS = ["federal", "speed-shok", "speed shok", "upland steel", "7.5", "target", "22lr", "300 win"]
 
 GROUPS = (
     "G1: 12 GAUGE HUNTING LOAD - 2 3/4\" STEEL | Federal 2 3/4\" 7/8 oz #6 Steel - STRICTLY Federal 12ga 2-3/4\" 7/8 oz #6 Steel ONLY\n"
@@ -34,6 +34,26 @@ def clean_json_text(text):
     fence = chr(96) * 3
     return text.strip().removeprefix(fence + "json").removeprefix(fence).removesuffix(fence).strip()
 
+def fetch_public_sitemap_urls(base):
+    """Reads public XML product sitemaps to discover matching product pages politely."""
+    keywords = ("federal", "speed-shok", "upland-steel", "target", "7-5", "22-lr", "22lr", "300-win")
+    matched_urls = []
+    for path in ["/sitemap_products_1.xml", "/product-sitemap.xml", "/sitemap.xml"]:
+        try:
+            r = requests.get(base + path, headers=HEADERS, timeout=15)
+            if r.status_code == 200 and "<urlset" in r.text:
+                root = ET.fromstring(r.text)
+                for loc in root.iter():
+                    if loc.tag.endswith("loc") and loc.text:
+                        u = loc.text.strip()
+                        if any(k in u.lower() for k in keywords):
+                            matched_urls.append(u)
+                if matched_urls:
+                    break
+        except Exception:
+            pass
+    return list(dict.fromkeys(matched_urls))[:12]
+
 def scrape_woo_store(name, base):
     lines = []
     for term in TERMS:
@@ -53,30 +73,27 @@ def scrape_woo_store(name, base):
             pass
     unique_lines = list(dict.fromkeys(lines))
     out = "\n".join(unique_lines)
-    print(f"[Custom WooAPI] {name}: {len(out)} chars ({len(unique_lines)} items)")
+    print(f"[Public WooAPI] {name}: {len(out)} chars ({len(unique_lines)} items)")
     return out
 
-def scrape_custom_urls(name, urls):
+# === SCRAPER.PY PART 2 ===
+def scrape_store_pages(name, base, search_urls):
+    sitemap_urls = fetch_public_sitemap_urls(base)
+    urls_to_visit = list(dict.fromkeys(search_urls + sitemap_urls))[:10]
     chunks = []
+
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"]
-        )
+        browser = p.chromium.launch(headless=True)
         context = browser.new_context(
             user_agent=HEADERS["User-Agent"],
             viewport={"width": 1920, "height": 1080},
-            locale="en-CA",
-            ignore_https_errors=True
+            locale="en-CA"
         )
         page = context.new_page()
-        Stealth().apply_stealth_sync(page)
-        for url in urls:
+        for url in urls_to_visit:
             try:
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(4500)
-                page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
-                page.wait_for_timeout(1500)
+                page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(3500)
                 data = page.evaluate(
                     "() => {"
                     "document.querySelectorAll('nav, header, footer, script, style').forEach(e => e.remove());"
@@ -85,18 +102,20 @@ def scrape_custom_urls(name, urls):
                     "const t = a.innerText.replace(/\\s+/g, ' ').trim();"
                     "if (t.length > 10 && a.href.includes('http')) links.push(t + ' | ' + a.href);"
                     "});"
-                    "return document.body.innerText.slice(0, 9500) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 40).join('\\n');"
+                    "return document.body.innerText.slice(0, 8500) + '\\nLINKS:\\n' + [...new Set(links)].slice(0, 35).join('\\n');"
                     "}"
                 )
                 if data and "$" in data:
                     chunks.append(f"=== {url} ===\n{data}")
+                time.sleep(2)
             except Exception:
                 pass
         browser.close()
+
     joined = "\n".join(chunks)
-    print(f"[Custom URL Browser] {name}: {len(joined)} chars")
+    print(f"[Store & Sitemap Pages] {name}: {len(joined)} chars (sitemap hits: {len(sitemap_urls)})")
     return joined
-# === SCRAPER.PY PART 2 ===
+
 def shopify_search_urls(base):
     return [f"{base}/search?q={requests.utils.quote(t)}&type=product" for t in TERMS]
 
@@ -110,26 +129,34 @@ def get_all_store_sources():
     return [
         ("Shooter's Choice (Waterloo)", "https://shooterschoice.com", lambda: scrape_woo_store("Shooter's Choice (Waterloo)", "https://shooterschoice.com")),
         ("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", lambda: scrape_woo_store("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com")),
-        ("Tenda Canada (Richmond Hill)", "https://gotenda.com", lambda: scrape_custom_urls("Tenda Canada (Richmond Hill)", woo_search_urls("https://gotenda.com"))),
-        ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", lambda: scrape_custom_urls("Solely Outdoors (Markham)", shopify_search_urls("https://solelyoutdoors.com"))),
-        ("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", lambda: scrape_custom_urls("Firearms Outlet Canada (Ajax)", shopify_search_urls("https://firearmsoutletcanada.com"))),
-        ("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", lambda: scrape_custom_urls("Easthill Outdoors (Orono)", shopify_search_urls("https://easthilloutdoors.com"))),
-        ("Gagnon Sports (Oshawa)", "https://gagnonsports.com", lambda: scrape_custom_urls("Gagnon Sports (Oshawa)", shopify_search_urls("https://gagnonsports.com"))),
-        ("Goble's Firearms (London)", "https://gobles.ca", lambda: scrape_custom_urls("Goble's Firearms (London)", shopify_search_urls("https://gobles.ca"))),
-        ("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com", lambda: scrape_custom_urls("Lanz Shooting Supplies (West Lincoln)", shopify_search_urls("https://lanzshootingsupplies.com"))),
-        ("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca", lambda: scrape_custom_urls("Victory Ridge Sports (Barrie)", shopify_search_urls("https://victoryridgesports.ca"))),
-        ("Target Sports Canada (Gormley)", "https://targetsportscanada.com", lambda: scrape_custom_urls("Target Sports Canada (Gormley)", shopify_search_urls("https://targetsportscanada.com"))),
-        ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", lambda: scrape_custom_urls("Rangeview Sports (Newmarket)", big_search_urls("https://rangeviewsports.ca"))),
-        ("Al Flaherty's (Toronto)", "https://alflahertys.com", lambda: scrape_custom_urls("Al Flaherty's (Toronto)", big_search_urls("https://alflahertys.com"))),
-        ("Princess Auto Ontario", "https://princessauto.com", lambda: scrape_custom_urls("Princess Auto Ontario", [
+        ("Tenda Canada (Richmond Hill)", "https://gotenda.com", lambda: scrape_store_pages("Tenda Canada (Richmond Hill)", "https://gotenda.com", woo_search_urls("https://gotenda.com"))),
+        ("Solely Outdoors (Markham)", "https://solelyoutdoors.com", lambda: scrape_store_pages("Solely Outdoors (Markham)", "https://solelyoutdoors.com", shopify_search_urls("https://solelyoutdoors.com"))),
+        ("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", lambda: scrape_store_pages("Firearms Outlet Canada (Ajax)", "https://firearmsoutletcanada.com", shopify_search_urls("https://firearmsoutletcanada.com"))),
+        ("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", lambda: scrape_store_pages("Easthill Outdoors (Orono)", "https://easthilloutdoors.com", shopify_search_urls("https://easthilloutdoors.com"))),
+        ("Gagnon Sports (Oshawa)", "https://gagnonsports.com", lambda: scrape_store_pages("Gagnon Sports (Oshawa)", "https://gagnonsports.com", shopify_search_urls("https://gagnonsports.com"))),
+        ("Goble's Firearms (London)", "https://gobles.ca", lambda: scrape_store_pages("Goble's Firearms (London)", "https://gobles.ca", shopify_search_urls("https://gobles.ca"))),
+        ("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com", lambda: scrape_store_pages("Select Shooting Supplies (Cambridge)", "https://selectshootingsupplies.com", shopify_search_urls("https://selectshootingsupplies.com"))),
+        ("Bullseye North (London)", "https://bullseyenorth.com", lambda: scrape_store_pages("Bullseye North (London)", "https://bullseyenorth.com", shopify_search_urls("https://bullseyenorth.com"))),
+        ("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com", lambda: scrape_store_pages("Lanz Shooting Supplies (West Lincoln)", "https://lanzshootingsupplies.com", shopify_search_urls("https://lanzshootingsupplies.com"))),
+        ("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca", lambda: scrape_store_pages("Victory Ridge Sports (Barrie)", "https://victoryridgesports.ca", shopify_search_urls("https://victoryridgesports.ca"))),
+        ("Target Sports Canada (Gormley)", "https://targetsportscanada.com", lambda: scrape_store_pages("Target Sports Canada (Gormley)", "https://targetsportscanada.com", shopify_search_urls("https://targetsportscanada.com"))),
+        ("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", lambda: scrape_store_pages("Rangeview Sports (Newmarket)", "https://rangeviewsports.ca", big_search_urls("https://rangeviewsports.ca"))),
+        ("Al Flaherty's (Toronto)", "https://alflahertys.com", lambda: scrape_store_pages("Al Flaherty's (Toronto)", "https://alflahertys.com", big_search_urls("https://alflahertys.com"))),
+        ("G&C Gunworks (Markham)", "https://g4cgunstore.com", lambda: scrape_store_pages("G&C Gunworks (Markham)", "https://g4cgunstore.com", woo_search_urls("https://g4cgunstore.com"))),
+        ("Cabela's / Bass Pro (Barrie/Vaughan)", "https://cabelas.ca", lambda: scrape_store_pages("Cabela's / Bass Pro (Barrie/Vaughan)", "https://cabelas.ca", [
+            "https://cabelas.ca",
+            "https://cabelas.ca",
+            "https://cabelas.ca"
+        ])),
+        ("Canadian Tire Ontario", "https://canadiantire.ca", lambda: scrape_store_pages("Canadian Tire Ontario", "https://canadiantire.ca", [
+            "https://canadiantire.ca",
+            "https://canadiantire.ca",
+            "https://canadiantire.ca"
+        ])),
+        ("Princess Auto Ontario", "https://princessauto.com", lambda: scrape_store_pages("Princess Auto Ontario", "https://princessauto.com", [
             "https://princessauto.com",
             "https://princessauto.com",
             "https://princessauto.com"
-        ])),
-        ("Ammobin Ontario (Cabela's/Bass Pro/G4C/Epps/Bullseye/Select)", "https://ammobin.ca", lambda: scrape_custom_urls("Ammobin Ontario Aggregator", [
-            "https://ammobin.ca",
-            "https://ammobin.ca",
-            "https://ammobin.ca"
         ])),
     ]
 # === SCRAPER.PY PART 3 ===
@@ -165,8 +192,7 @@ def extract_store_items(name, default_url, text):
         "3. G9 (12ga 2 3/4\" #7.5 Target Load): ANY brand. Must be 12ga 2-3/4\" #7.5 target/birdshot. Extract exact shot weight (e.g. 1 oz, 1 1/8 oz) and exact pack quantity (e.g. 25 rds, 250 rds).\n"
         "4. G10 (.22 LR): ANY brand. Strictly .22 LR (ignore .22 WMR/.22 Mag). Extract exact grain weight (e.g. 36 gr, 40 gr) and exact pack quantity (e.g. 50 rds, 325 rds, 500 rds, 525 rds).\n"
         "5. G11-G12 (.300 Win Mag): ANY brand. Extract exact grain weight (e.g. 150 gr, 180 gr, 200 gr) and exact pack quantity (e.g. 20 rds).\n"
-        "6. If scraping Ammobin Ontario Aggregator, use the actual Ontario retailer name listed on each item (e.g. Cabela's, Bass Pro, G4C, Ellwood Epps, Bullseye North, Select Shooting Supplies) as Retailer.\n"
-        "7. Return a JSON list of lists, where each inner list has 10 strings:\n"
+        "6. Return a JSON list of lists, where each inner list has 10 strings:\n"
         f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size (exact round count), '{name}', Total Price (e.g. $49.99), Cost Per Round (e.g. $0.10), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
         "If none match, return []\n\n"
         f"DATA:\n{text[:34000]}"
@@ -216,7 +242,7 @@ def main():
             print(f"Matched {len(deals)} candidate items at {name}")
             if deals:
                 raw_pool.extend(deals)
-        time.sleep(2)
+        time.sleep(3)
 
     print(f"Total candidate items pooled: {len(raw_pool)}")
     final_rows = build_final_sheet_rows(raw_pool)
