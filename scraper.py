@@ -24,7 +24,7 @@ STORES = [
     ("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", "woo"),
 ]
 
-TERMS = ["federal steel", "speed shok", "target load", "22lr", "300 win"]
+TERMS = ["federal steel", "speed shok", "target load", ".22lr", ".300 win"]
 
 GROUPS = (
     "G1: Federal 12ga 2-3/4 7/8 oz #6 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga STEEL load any shot size/length)\n"
@@ -199,7 +199,6 @@ def extract_store_items(name, default_url, text):
             print(f"Gemini extract error on {name}: {e}")
             time.sleep(10)
     return []
-    # --- PART 3 ---
 def rank_top_3_per_group(all_items):
     if not all_items:
         return []
@@ -207,10 +206,12 @@ def rank_top_3_per_group(all_items):
     prompt = (
         "You are given all scraped in-stock ammunition items across Ontario retailers within a 3-hour commute.\n"
         "For EACH Group ID from G1 to G12 below, select the 3 CHEAPEST options sorted by Cost Per Round (lowest to highest).\n\n"
-        "CRITICAL RULES:\n"
+        "CRITICAL CALIBER & BRAND RULES:\n"
         "- EVERY Group ID (G1 through G12) MUST have 3 items (36 items total). NEVER output 'No local listings found'.\n"
-        "- For G1-G8: ALL 3 items MUST be Federal STEEL loads ONLY. NEVER put Top Gun, lead, or non-Federal brands in G1-G8. If fewer than 3 exact matches exist for the exact shell length/weight, fill the remaining slots (out of 3) with the cheapest available Federal STEEL loads in that gauge and note '(Alt Spec)' in the Product Name.\n"
-        "- For G9-G12: Any brand is allowed. Pick the 3 lowest Cost Per Round items. If fewer than 3 exact matches exist (e.g. 200gr .300 Win Mag), fill the remaining slots with the cheapest available items in that caliber/gauge.\n"
+        "- G1-G8 (12ga Steel): ALL 3 items MUST be Federal 12ga STEEL loads ONLY. NEVER put Top Gun, lead, or non-Federal brands in G1-G8.\n"
+        "- G9 (12ga Target): ALL 3 items MUST be 12ga target/birdshot loads (any brand).\n"
+        "- G10 (.22 LR): ALL 3 items MUST be .22 LR rimfire ammunition ONLY (any brand). NEVER put 12ga or centerfire in G10.\n"
+        "- G11-G12 (.300 Win Mag): ALL 3 items MUST be .300 Win Mag rifle ammunition ONLY (any brand). NEVER put 12ga or .22 LR in G11-G12.\n"
         "- Return a JSON list of 36 lists, keeping the exact 10-column schema:\n"
         "[Group ID, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n\n"
         f"GROUPS:\n{GROUPS}\n\n"
@@ -229,26 +230,3 @@ def rank_top_3_per_group(all_items):
             print(f"Gemini rank error: {e}")
             time.sleep(10)
     return []
-
-def main():
-    raw_pool = []
-    for name, base, kind in STORES:
-        txt = fetch_store_data(name, base, kind)
-        if txt:
-            deals = extract_store_items(name, base, txt)
-            print(f"Matched {len(deals)} candidate items at {name}")
-            if deals:
-                raw_pool.extend(deals)
-        time.sleep(4)
-
-    print(f"Total candidate items pooled: {len(raw_pool)}")
-    final_top_3 = rank_top_3_per_group(raw_pool)
-    if final_top_3:
-        r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_top_3)
-        print(f"Webhook: {r.status_code} - {r.text}")
-        print(f"Sent {len(final_top_3)} total items (Top 3 per group).")
-    else:
-        print("No final items generated to send.")
-
-if __name__ == "__main__":
-    main()
