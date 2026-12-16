@@ -95,6 +95,7 @@ def fetch_woo_api(base):
         except Exception:
             pass
     return "\n".join(chunks)
+
 # === SCRAPER.PY PART 2 ===
 def make_urls(base, kind):
     urls = []
@@ -172,8 +173,8 @@ def fetch_store_data(name, base, kind):
 
 def call_gemini_json(prompt):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-pro"]
-    for model_name in models_to_try:
+    models_to_try = ["gemini-3.0-flash", "gemini-3.5-flash-lite", "gemini-3.0-flash", "gemini-3.5-flash-lite"]
+    for idx, model_name in enumerate(models_to_try):
         try:
             res = client.models.generate_content(
                 model=model_name,
@@ -182,8 +183,8 @@ def call_gemini_json(prompt):
             )
             return json.loads(clean_json_text(res.text))
         except Exception as e:
-            print(f"Model {model_name} error: {e}")
-            time.sleep(5)
+            print(f"Attempt {idx+1} ({model_name}) error: {e}")
+            time.sleep(10 * (idx + 1))
     return []
 
 def extract_store_items(name, default_url, text):
@@ -252,3 +253,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
