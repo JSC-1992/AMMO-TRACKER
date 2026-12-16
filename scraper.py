@@ -24,21 +24,21 @@ STORES = [
     ("Wolf's Den (Utopia/Barrie)", "https://wolfsdensports.com", "woo"),
 ]
 
-TERMS = ["federal steel", "speed shok", "target load", ".22lr", ".300 win"]
+TERMS = ["federal steel", "speed shok", "target", "22 lr", "22lr", "300 win"]
 
 GROUPS = (
-    "G1: Federal 12ga 2-3/4 7/8 oz #6 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga STEEL load any shot size/length)\n"
-    "G2: Federal 12ga 2-3/4 1 oz #6 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga STEEL load any shot size/length)\n"
-    "G3: Federal 12ga 2-3/4 1-1/4 oz #6 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga STEEL load any shot size/length)\n"
-    "G4: Federal 12ga 2-3/4 1-1/8 oz #6 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga STEEL load any shot size/length)\n"
-    "G5: Federal 12ga 3 1 oz #2 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga #2 STEEL any length/weight)\n"
-    "G6: Federal 12ga 3 1-1/4 oz #4 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga #4 STEEL any length/weight)\n"
-    "G7: Federal 12ga 3 1-1/4 oz #2 STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga #2 STEEL any length/weight)\n"
-    "G8: Federal 12ga 3 1-1/4 oz #BB STEEL (STRICTLY FEDERAL STEEL ONLY. NO LEAD/TOP GUN. Fallback if <3: cheapest Federal 12ga #BB STEEL any length/weight)\n"
-    "G9: Cheapest 12ga 2-3/4 #7.5 Target Load (ANY brand, 1 oz or 1-1/8 oz. Fallback if <3: cheapest 12ga target/birdshot load any brand)\n"
-    "G10: Cheapest .22 LR Only (ANY brand, any grain weight, any round count. Strictly .22 LR - ignore .22 WMR/.22 Mag/.22 Short)\n"
-    "G11: Cheapest .300 Win Mag (ANY brand, any grain weight. Fallback if <3: cheapest .300 Win Mag available)\n"
-    "G12: Cheapest .300 Win Mag 200 grain (ANY brand. Fallback if <3: cheapest .300 Win Mag in 180gr or any grain weight)\n"
+    "G1: 12 GAUGE HUNTING LOAD | Federal 2 3/4\" #6 Steel (7/8 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G2: 12 GAUGE HUNTING LOAD | Federal 2 3/4\" #6 Steel (1 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G3: 12 GAUGE HUNTING LOAD | Federal 2 3/4\" #6 Steel (1 1/4 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G4: 12 GAUGE HUNTING LOAD | Federal 2 3/4\" #6 Steel (1 1/8 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G5: 12 GAUGE HUNTING LOAD | Federal 3\" #2 Steel (1 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G6: 12 GAUGE HUNTING LOAD | Federal 3\" #4 Steel (1 1/4 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G7: 12 GAUGE HUNTING LOAD | Federal 3\" #2 Steel (1 1/4 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G8: 12 GAUGE HUNTING LOAD | Federal 3\" #BB Steel (1 1/4 oz) - STRICTLY FEDERAL STEEL ONLY\n"
+    "G9: CHEAPEST 12 GAUGE TARGET LOAD | 12ga Target/Birdshot Load (ANY brand) - Group by each distinct Shot Weight + Pack Quantity available\n"
+    "G10: CHEAPEST RIMFIRE | .22 LR Only (ANY brand, strictly .22 LR) - Group by each distinct Grain Weight + Pack Quantity available\n"
+    "G11: CHEAPEST CENTERFIRE | .300 Win Mag (ANY brand) - Group by each distinct Grain Weight + Pack Quantity available\n"
+    "G12: CHEAPEST CENTERFIRE | .300 Win Mag (200 gr Specific) - ANY brand, strictly 200 grain\n"
 )
 
 HEADERS = {
@@ -61,12 +61,12 @@ def fetch_shopify_json(base):
                 products = r.json().get("resources", {}).get("results", {}).get("products", [])
                 lines = []
                 for p in products:
+                    if not p.get("available", True):
+                        continue
                     title = p.get("title", "")
                     price = p.get("price", "")
-                    avail = "In Stock" if p.get("available", True) else "Out of Stock"
                     link = base + p.get("url", "")
-                    if avail == "In Stock":
-                        lines.append(f"{title} | ${price} | {avail} | {link}")
+                    lines.append(f"{title} | ${price} | In Stock | {link}")
                 if lines:
                     chunks.append(f"=== {url} ===\n" + "\n".join(lines))
         except Exception:
@@ -175,14 +175,15 @@ def extract_store_items(name, default_url, text):
         return []
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
-        f"Extract all IN-STOCK ammunition listings from {name} ({default_url}) that match ANY of these categories:\n"
+        f"Extract ALL IN-STOCK ammunition listings from {name} ({default_url}) that match ANY of these categories:\n"
         f"{GROUPS}\n\n"
         "STRICT RULES:\n"
-        "1. G1-G8 MUST BE FEDERAL BRAND STEEL SHOT ONLY (e.g., Speed-Shok, Black Cloud, Power-Shok Steel, Upland Steel). NEVER include Federal Top Gun, Lead, Target, Heavy Field Lead, Bismuth, or non-Federal brands in G1-G8.\n"
-        "2. G9-G12 can be ANY brand.\n"
-        "3. For shotgun shells (G1-G9): if a listing is a single box (25 rds) instead of a flat (250 rds), multiply the box price by 10 for Total Price and set Pack Size to 'Box x10 (250 rds)'. If already a flat/case, use flat price and set Pack Size to 'Flat (250 rds)'.\n"
-        "4. Return a JSON list of lists, where each inner list has 10 strings:\n"
-        f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size, '{name}', Total Price (e.g. $149.99), Cost Per Round (e.g. $0.60), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
+        "1. G1-G8 MUST BE FEDERAL BRAND STEEL SHOT ONLY (e.g. Speed-Shok, Black Cloud, Power-Shok Steel, Upland Steel). NEVER include Top Gun, lead, or non-Federal brands in G1-G8.\n"
+        "2. G9 (12ga Target Load): ANY brand. Extract exact shot weight (e.g. 1 oz, 1 1/8 oz) and exact pack quantity (e.g. 25 rds, 250 rds).\n"
+        "3. G10 (.22 LR): ANY brand. Strictly .22 LR (ignore .22 WMR/.22 Mag). Extract exact grain weight (e.g. 36 gr, 40 gr) and exact pack quantity (e.g. 50 rds, 325 rds, 500 rds, 525 rds).\n"
+        "4. G11-G12 (.300 Win Mag): ANY brand. Extract exact grain weight (e.g. 150 gr, 180 gr, 200 gr) and exact pack quantity (e.g. 20 rds).\n"
+        "5. Return a JSON list of lists, where each inner list has 10 strings:\n"
+        f"[Group ID (G1..G12), Spec/Weight/Grain, Product Name, Pack Size (exact round count), '{name}', Total Price (e.g. $49.99), Cost Per Round (e.g. $0.10), 'Yes', 'Yes' or 'No' (On Sale), Exact Product Link]\n"
         "If none match, return []\n\n"
         f"DATA:\n{text[:34000]}"
     )
@@ -199,21 +200,30 @@ def extract_store_items(name, default_url, text):
             print(f"Gemini extract error on {name}: {e}")
             time.sleep(10)
     return []
-def rank_top_3_per_group(all_items):
-    if not all_items:
-        return []
+    # --- PART 3 ---
+def build_final_sheet_rows(all_items):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
-        "You are given all scraped in-stock ammunition items across Ontario retailers within a 3-hour commute.\n"
-        "For EACH Group ID from G1 to G12 below, select the 3 CHEAPEST options sorted by Cost Per Round (lowest to highest).\n\n"
-        "CRITICAL CALIBER & BRAND RULES:\n"
-        "- EVERY Group ID (G1 through G12) MUST have 3 items (36 items total). NEVER output 'No local listings found'.\n"
-        "- G1-G8 (12ga Steel): ALL 3 items MUST be Federal 12ga STEEL loads ONLY. NEVER put Top Gun, lead, or non-Federal brands in G1-G8.\n"
-        "- G9 (12ga Target): ALL 3 items MUST be 12ga target/birdshot loads (any brand).\n"
-        "- G10 (.22 LR): ALL 3 items MUST be .22 LR rimfire ammunition ONLY (any brand). NEVER put 12ga or centerfire in G10.\n"
-        "- G11-G12 (.300 Win Mag): ALL 3 items MUST be .300 Win Mag rifle ammunition ONLY (any brand). NEVER put 12ga or .22 LR in G11-G12.\n"
-        "- Return a JSON list of 36 lists, keeping the exact 10-column schema:\n"
-        "[Group ID, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n\n"
+        "You are organizing scraped IN-STOCK Ontario ammunition deals into final spreadsheet rows.\n"
+        "NEVER mix calibers across groups! Never put 12ga in .22 LR or .300 Win Mag.\n\n"
+        "RULES BY GROUP:\n"
+        "1. G1 through G8 (12 GAUGE HUNTING LOAD - Federal Steel ONLY):\n"
+        "   - For each group G1..G8, output the 3 CHEAPEST Federal STEEL options (sorted by Cost Per Round).\n"
+        "   - If fewer than 3 exact matches exist for that specific shell length/weight, fill remaining slots (out of 3) with the cheapest available Federal 12ga STEEL loads and note '(Alt Spec)' in Product Name. If zero Federal steel exists anywhere, output 1 row with 'N/A'.\n"
+        "2. G9 (CHEAPEST 12 GAUGE TARGET LOAD):\n"
+        "   - Identify EVERY distinct combination of (Shot Weight + Pack Quantity) found in G9 (e.g. '1 oz - 250 rds', '1 1/8 oz - 250 rds', '1 1/8 oz - 25 rds').\n"
+        "   - For EACH distinct combination, output up to 3 CHEAPEST options sorted by Cost Per Round. Use Load Label: '12ga Target Load (<Weight> / <Pack Size>)'.\n"
+        "3. G10 (CHEAPEST RIMFIRE - .22 LR):\n"
+        "   - Identify EVERY distinct combination of (Grain Weight + Pack Quantity) found in G10 (e.g. '36 gr - 525 rds', '40 gr - 500 rds', '40 gr - 50 rds').\n"
+        "   - For EACH distinct combination, output up to 3 CHEAPEST options sorted by Cost Per Round. Use Load Label: '.22 LR (<Grain> / <Pack Size>)'.\n"
+        "4. G11 (CHEAPEST CENTERFIRE - .300 Win Mag All Available):\n"
+        "   - Identify EVERY distinct combination of (Grain Weight + Pack Quantity) found in G11 (e.g. '150 gr - 20 rds', '180 gr - 20 rds', '200 gr - 20 rds').\n"
+        "   - For EACH distinct combination, output up to 3 CHEAPEST options sorted by Cost Per Round. Use Load Label: '.300 Win Mag (<Grain> / <Pack Size>)'.\n"
+        "5. G12 (CHEAPEST CENTERFIRE - .300 Win Mag 200 gr Specific):\n"
+        "   - Output up to 3 CHEAPEST .300 Win Mag 200 grain options. If completely sold out at every store (0 matches), output 1 row with Rank '#1', Load Label '.300 Win Mag (200 gr Specific)', Spec '200 gr', Product Name 'N/A', and 'N/A' for remaining fields.\n\n"
+        "OUTPUT FORMAT: Return a JSON list of lists, where each inner list has 11 strings in this exact column order:\n"
+        "[Rank ('#1', '#2', '#3'), Category ('12 GAUGE HUNTING LOAD' | 'CHEAPEST 12 GAUGE TARGET LOAD' | 'CHEAPEST RIMFIRE' | 'CHEAPEST CENTERFIRE'), Load Label, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n"
+        "(Wait: make it 12 strings per row so Category and Load Label are both included!)\n\n"
         f"GROUPS:\n{GROUPS}\n\n"
         f"SCRAPED ITEMS:\n{json.dumps(all_items)}"
     )
@@ -230,3 +240,26 @@ def rank_top_3_per_group(all_items):
             print(f"Gemini rank error: {e}")
             time.sleep(10)
     return []
+
+def main():
+    raw_pool = []
+    for name, base, kind in STORES:
+        txt = fetch_store_data(name, base, kind)
+        if txt:
+            deals = extract_store_items(name, base, txt)
+            print(f"Matched {len(deals)} candidate items at {name}")
+            if deals:
+                raw_pool.extend(deals)
+        time.sleep(4)
+
+    print(f"Total candidate items pooled: {len(raw_pool)}")
+    final_rows = build_final_sheet_rows(raw_pool)
+    if final_rows:
+        r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_rows)
+        print(f"Webhook: {r.status_code} - {r.text}")
+        print(f"Sent {len(final_rows)} total rows.")
+    else:
+        print("No final rows generated to send.")
+
+if __name__ == "__main__":
+    main()
