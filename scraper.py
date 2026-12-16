@@ -170,10 +170,26 @@ def fetch_store_data(name, base, kind):
     print(f"[Stealth Browser] {name}: {len(joined)} chars")
     return joined
 
+# --- REPLACE extract_store_items AND build_final_sheet_rows ---
+def call_gemini_json(prompt):
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-pro"]
+    for model_name in models_to_try:
+        try:
+            res = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config={"response_mime_type": "application/json"}
+            )
+            return json.loads(clean_json_text(res.text))
+        except Exception as e:
+            print(f"Model {model_name} error: {e}")
+            time.sleep(5)
+    return []
+
 def extract_store_items(name, default_url, text):
     if len(text.strip()) < 50:
         return []
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
         f"Extract ALL IN-STOCK ammunition listings from {name} ({default_url}) that match ANY of these categories:\n"
         f"{GROUPS}\n\n"
@@ -187,22 +203,9 @@ def extract_store_items(name, default_url, text):
         "If none match, return []\n\n"
         f"DATA:\n{text[:34000]}"
     )
+    return call_gemini_json(prompt)
 
-    for attempt in range(2):
-        try:
-            res = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config={"response_mime_type": "application/json"}
-            )
-            return json.loads(clean_json_text(res.text))
-        except Exception as e:
-            print(f"Gemini extract error on {name}: {e}")
-            time.sleep(10)
-    return []
-    # --- PART 3 ---
 def build_final_sheet_rows(all_items):
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = (
         "You are organizing scraped IN-STOCK Ontario ammunition deals into final spreadsheet rows.\n"
         "NEVER mix calibers across groups! Never put 12ga in .22 LR or .300 Win Mag.\n\n"
@@ -221,45 +224,10 @@ def build_final_sheet_rows(all_items):
         "   - For EACH distinct combination, output up to 3 CHEAPEST options sorted by Cost Per Round. Use Load Label: '.300 Win Mag (<Grain> / <Pack Size>)'.\n"
         "5. G12 (CHEAPEST CENTERFIRE - .300 Win Mag 200 gr Specific):\n"
         "   - Output up to 3 CHEAPEST .300 Win Mag 200 grain options. If completely sold out at every store (0 matches), output 1 row with Rank '#1', Load Label '.300 Win Mag (200 gr Specific)', Spec '200 gr', Product Name 'N/A', and 'N/A' for remaining fields.\n\n"
-                "OUTPUT FORMAT: Return ONLY a raw JSON list of lists, where each inner list has EXACTLY 12 strings in this order:\n"
+        "OUTPUT FORMAT: Return ONLY a raw JSON list of lists, where each inner list has EXACTLY 12 strings in this order:\n"
         "[Rank ('#1', '#2', '#3'), Category ('12 GAUGE HUNTING LOAD' | 'CHEAPEST 12 GAUGE TARGET LOAD' | 'CHEAPEST RIMFIRE' | 'CHEAPEST CENTERFIRE'), Load Label, Spec/Weight/Grain, Product Name, Pack Size, Retailer, Total Price, Cost Per Round, In Stock, On Sale, Link]\n\n"
-        "(Wait: make it 12 strings per row so Category and Load Label are both included!)\n\n"
         f"GROUPS:\n{GROUPS}\n\n"
         f"SCRAPED ITEMS:\n{json.dumps(all_items)}"
     )
+    return call_gemini_json(prompt)
 
-    for attempt in range(2):
-        try:
-            res = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config={"response_mime_type": "application/json"}
-            )
-            return json.loads(clean_json_text(res.text))
-        except Exception as e:
-            print(f"Gemini rank error: {e}")
-            time.sleep(10)
-    return []
-
-def main():
-    raw_pool = []
-    for name, base, kind in STORES:
-        txt = fetch_store_data(name, base, kind)
-        if txt:
-            deals = extract_store_items(name, base, txt)
-            print(f"Matched {len(deals)} candidate items at {name}")
-            if deals:
-                raw_pool.extend(deals)
-        time.sleep(4)
-
-    print(f"Total candidate items pooled: {len(raw_pool)}")
-    final_rows = build_final_sheet_rows(raw_pool)
-    if final_rows:
-        r = requests.post(os.environ["SHEET_WEBHOOK_URL"], json=final_rows)
-        print(f"Webhook: {r.status_code} - {r.text}")
-        print(f"Sent {len(final_rows)} total rows.")
-    else:
-        print("No final rows generated to send.")
-
-if __name__ == "__main__":
-    main()
