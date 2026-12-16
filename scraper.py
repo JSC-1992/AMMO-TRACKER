@@ -114,7 +114,7 @@ def make_urls(base, kind):
     return urls
 
 def fetch_store_data(name, base, kind):
-    if kind == "shopify":
+    if kind in ("shopify", "shopify2"):
         json_data = fetch_shopify_json(base)
         if len(json_data) > 150:
             print(f"[Shopify JSON] {name}: {len(json_data)} chars")
@@ -173,7 +173,7 @@ def fetch_store_data(name, base, kind):
 
 def call_gemini_json(prompt):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    models_to_try = ["gemini-3.0-flash", "gemini-3.5-flash-lite", "gemini-3.0-flash", "gemini-3.5-flash-lite"]
+    models_to_try = ["gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
     for idx, model_name in enumerate(models_to_try):
         try:
             res = client.models.generate_content(
@@ -184,7 +184,7 @@ def call_gemini_json(prompt):
             return json.loads(clean_json_text(res.text))
         except Exception as e:
             print(f"Attempt {idx+1} ({model_name}) error: {e}")
-            time.sleep(10 * (idx + 1))
+            time.sleep(8 * (idx + 1))
     return []
 
 def extract_store_items(name, default_url, text):
@@ -253,6 +253,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
 
